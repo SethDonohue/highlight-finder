@@ -18,7 +18,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import db, export
+from . import config, db, export
 
 WEB = Path(__file__).parent / "web"
 
@@ -143,7 +143,12 @@ def make_handler(app: App):
                         "(SELECT COUNT(*) FROM segments s JOIN clips c ON c.id=s.clip_id WHERE c.trip_id=t.id AND s.status='kept') kept, "
                         "(SELECT COUNT(*) FROM clips c WHERE c.trip_id=t.id AND c.bucket='suggested_reject') junk "
                         "FROM trips t ORDER BY t.created_at DESC").fetchall()
-                    return self._json([dict(r) for r in rows])
+                    out = []
+                    for r in rows:
+                        d = dict(r)
+                        d["activities"] = config.label(d["profile"])
+                        out.append(d)
+                    return self._json(out)
                 if p == "/api/segments":
                     trip = db.get_trip(con, q["trip"][0])
                     status = q.get("status", ["all"])[0]

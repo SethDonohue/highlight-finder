@@ -14,7 +14,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import db
+from . import config, db
 
 
 def _load_signals(home: Path, clip_id: int) -> dict | None:
@@ -39,7 +39,10 @@ class Ranker:
         out = np.full(a.shape, np.nan)
         ok = np.isfinite(a)
         if self.sorted.size and ok.any():
-            out[ok] = np.searchsorted(self.sorted, a[ok], side="right") / self.sorted.size
+            # tied values share the middle rank, so e.g. "no color at all" doesn't rank high
+            lo = np.searchsorted(self.sorted, a[ok], side="left")
+            hi = np.searchsorted(self.sorted, a[ok], side="right")
+            out[ok] = (lo + hi) / 2 / self.sorted.size
         return out
 
 
@@ -81,9 +84,12 @@ def _score_trip(con, home: Path, trip, settings, log=print) -> dict:
         return [sigs[c["id"]].get(name) for c in ready]
 
     rk = {name: Ranker(col(name)) for name in
-          ("motion", "sharpness", "audio_peak", "tel_accel_dev", "tel_gyro", "tel_speed")}
+          ("motion", "sharpness", "audio_peak", "tel_accel_dev", "tel_gyro", "tel_speed",
+           "colorful", "contrast", "open", "novelty", "shake", "tel_rough", "tel_turn", "tel_altitude")}
     tr, dd, sg, bn = settings["triage"], settings["dead"], settings["segments"], settings["bonus"]
-    weights = settings["profiles"].get(trip["profile"], settings["profiles"]["mtb"])
+    acts = [a for a in config.activities(trip["profile"]) if a in settings["profiles"]] or ["mtb"]
+    alt_vals = rk["tel_altitude"].sorted
+    alt_varies = alt_vals.size > 0 and (alt_vals[-1] - alt_vals[0]) >= 50
 
     per_clip = {}
     for c in ready:
@@ -94,6 +100,17 @@ def _score_trip(con, home: Path, trip, settings, log=print) -> dict:
             "sharp": rk["sharpness"](s["sharpness"]),
             "audio": rk["audio_peak"](s.get("audio_peak")) if c["has_audio"] else np.zeros(n),
         }
+        if c["has_audio"] and "loudness_db" in s:
+            p["audio"] = np.where(np.nan_to_num(s["loudness_db"], nan=-120) < -60, 0.0, p["audio"])  # silence
+        bright = s["brightness"]
+        exposure_ok = np.where((bright > 25) & (bright < 235), 1.0, 0.3)
+        p["look"] = np.nan_to_num(p["sharp"]) * exposure_ok
+        if "colorful" in s:  # older signals (before v0.3.0) don't have these until topped up
+            sc = np.nanmean(np.vstack([rk["colorful"](s["colorful"]), rk["contrast"](s["contrast"]),
+                                       rk["open"](s["open"])]), axis=0)
+            p["scenery"] = np.nan_to_num(sc) * exposure_ok
+            p["novelty"] = np.nan_to_num(rk["novelty"](s["novelty"]), nan=0.5)
+            p["steady"] = 1.0 - np.nan_to_num(rk["shake"](s["shake"]), nan=0.5)
         has_tel = "tel_accel_dev" in s and np.isfinite(s["tel_accel_dev"]).any()
         if has_tel:
             act = np.nanmean(np.vstack([rk["tel_accel_dev"](s["tel_accel_dev"]),
@@ -103,20 +120,25 @@ def _score_trip(con, home: Path, trip, settings, log=print) -> dict:
             p["telemetry"] = np.clip(0.7 * np.maximum(np.nan_to_num(act), air) + 0.3 * spd, 0, 1)
             p["air"] = air
             p["act"] = np.nan_to_num(act)
-        bright = s["brightness"]
-        exposure_ok = np.where((bright > 25) & (bright < 235), 1.0, 0.3)
-        p["look"] = np.nan_to_num(p["sharp"]) * exposure_ok
+            if "tel_rough" in s and np.isfinite(s["tel_rough"]).any():
+                p["rough"] = np.nan_to_num(rk["tel_rough"](s["tel_rough"]))
+            if "tel_turn" in s and np.isfinite(s["tel_turn"]).any():
+                p["winding"] = _smooth(np.nan_to_num(rk["tel_turn"](s["tel_turn"])), 5)
+            if "tel_speed" in s and np.isfinite(s["tel_speed"]).any():
+                p["viewpoint"] = _viewpoint(s, rk["tel_altitude"], alt_varies)
         per_clip[c["id"]] = (s, p, has_tel)
 
-    # ---------- pass 1: triage
+    # ---------- pass 1: triage, dead stretches, a score per activity
     con.execute("DELETE FROM segments WHERE status='proposed' AND clip_id IN "
                 "(SELECT id FROM clips WHERE trip_id=?)", (trip["id"],))
-    all_scores, plans = [], {}
+    plans = {}
+    flat: dict = {a: [] for a in acts}
     for c in ready:
         s, p, has_tel = per_clip[c["id"]]
         n = len(s["motion"])
+        scenic = p.get("scenery", np.zeros(n)) >= tr.get("scenic_rank", 0.5)
         dark = s["brightness"] < tr["dark_brightness"]
-        frozen = s["motion"] < tr["freeze_motion"]
+        frozen = (s["motion"] < tr["freeze_motion"]) & ~scenic   # a still, scenic view isn't junk
         blurry = np.nan_to_num(p["sharp"], nan=1.0) < tr["blur_pct"]
         bad = dark | frozen | blurry
         reason = None
@@ -134,44 +156,67 @@ def _score_trip(con, home: Path, trip, settings, log=print) -> dict:
         if bucket in ("suggested_reject", "rejected"):
             continue
 
+        # dead = nothing happening AND nothing worth looking at
         activity = np.nanmax(np.vstack([np.nan_to_num(p["motion"]), np.nan_to_num(p["audio"]),
-                                        p.get("act", np.zeros(n))]), axis=0)
+                                        p.get("act", np.zeros(n)), p.get("scenery", np.zeros(n))]), axis=0)
         dead = activity < dd["activity_max"]
         spans = [[a, b] for a, b in _runs(dead) if b - a >= dd["min_run_s"]]
         con.execute("UPDATE clips SET dead_spans=? WHERE id=?", (json.dumps(spans), c["id"]))
 
         comp = {"telemetry": p.get("telemetry"), "visual_motion": np.nan_to_num(p["motion"]),
-                "look": p["look"], "sound": np.nan_to_num(p["audio"])}
-        avail = {k: w for k, w in weights.items() if comp.get(k) is not None and w > 0}
-        tot = sum(avail.values()) or 1.0
-        contrib = {k: comp[k] * (w / tot) for k, w in avail.items()}
-        S = sum(contrib.values())
+                "look": p["look"], "sound": np.nan_to_num(p["audio"]),
+                **{k: p[k] for k in ("scenery", "novelty", "steady", "rough", "winding", "viewpoint") if k in p}}
         hl = json.loads(c["hilights"] or "[]")
         bonus = np.zeros(n)
         for h in hl:
             lo, hi = int(max(0, h - bn["hilight_window_s"])), int(min(n, h + bn["hilight_window_s"] + 1))
             bonus[lo:hi] = bn["hilight"]
-        S = _smooth(S, int(sg["smooth_s"])) + bonus
-        for a, b in spans:
-            S[a:b] = 0.0
-        plans[c["id"]] = (S, contrib, bonus, s, p)
-        all_scores.append(S[S > 0])
+        by_act = {}
+        for act_name in acts:
+            weights = settings["profiles"][act_name]
+            avail = {k: w for k, w in weights.items() if comp.get(k) is not None and w > 0}
+            tot = sum(avail.values()) or 1.0
+            contrib = {k: comp[k] * (w / tot) for k, w in avail.items()}
+            S = sum(contrib.values()) if contrib else np.zeros(n)
+            S = _smooth(S, int(sg["smooth_s"])) + bonus
+            for a, b in spans:
+                S[a:b] = 0.0
+            by_act[act_name] = (S, contrib)
+            flat[act_name].append(S[S > 0])
+        plans[c["id"]] = (by_act, bonus, s, p)
 
-    flat = np.concatenate(all_scores) if all_scores else np.zeros(0)
-    if flat.size == 0:
+    # each activity sets its own bar from its own best moments across the trip
+    bars = {}
+    for act_name, parts in flat.items():
+        f = np.concatenate(parts) if parts else np.zeros(0)
+        if f.size:
+            bars[act_name] = (np.sort(f), np.percentile(f, sg["peak_pct"]), np.percentile(f, sg["grow_pct"]))
+    if not bars:
         con.commit()
         return {"scored": len(ready), "segments": 0}
-    hi_t = np.percentile(flat, sg["peak_pct"])
-    lo_t = np.percentile(flat, sg["grow_pct"])
 
-    # ---------- pass 2: segments
+    # ---------- pass 2: judge each clip by the activity that fits it best, then grow segments
     decided = {}
     for r in con.execute("SELECT clip_id, start_s, end_s FROM segments WHERE status!='proposed' "
                          "AND clip_id IN (SELECT id FROM clips WHERE trip_id=?)", (trip["id"],)):
         decided.setdefault(r["clip_id"], []).append((r["start_s"], r["end_s"]))
     made = []
+    judged: dict = {}
     clip_by_id = {c["id"]: c for c in ready}
-    for cid, (S, contrib, bonus, s, p) in plans.items():
+    for cid, (by_act, bonus, s, p) in plans.items():
+        best, best_q = None, -1.0
+        for act_name, (S, _) in by_act.items():
+            if act_name not in bars:
+                continue
+            top = np.sort(S)[-max(1, len(S) // 5):].mean()       # the clip's best fifth
+            q = np.searchsorted(bars[act_name][0], top, side="right") / bars[act_name][0].size
+            if q > best_q:
+                best, best_q = act_name, q
+        if best is None:
+            continue
+        judged[best] = judged.get(best, 0) + 1
+        S, contrib = by_act[best]
+        _, hi_t, lo_t = bars[best]
         n = len(S)
         taken = np.zeros(n, bool)
         segs = []
@@ -208,13 +253,16 @@ def _score_trip(con, home: Path, trip, settings, log=print) -> dict:
         scored = []
         for a, b, pk in merged:
             core = S[int(a):max(int(a) + 1, int(np.ceil(b)))]
-            sc = float(0.7 * core.max() + 0.3 * core.mean())
+            sc = float(0.7 * core.max() + 0.3 * core.mean()) / max(hi_t, 1e-6)   # 1.0 = this activity's bar
             if any(min(b, e) - max(a, st) > 0.5 * (b - a) for st, e in decided.get(cid, [])):
                 continue
             scored.append((sc, a, b, pk))
         scored.sort(reverse=True)
+        prefix = f"{best}: " if len(acts) > 1 else ""
         for sc, a, b, pk in scored[: sg["max_per_clip"]]:
-            made.append((cid, a, b, sc, _why(pk, contrib, bonus, s)))
+            made.append((cid, a, b, sc, prefix + _why(pk, contrib, bonus, s)))
+    if len(acts) > 1:
+        log("judged as: " + ", ".join(f"{k} {v} clips" for k, v in judged.items()))
 
     # featured: top N per day
     day_of = {c["id"]: (c["creation_time"] or "")[:10] for c in ready}
@@ -232,9 +280,29 @@ def _score_trip(con, home: Path, trip, settings, log=print) -> dict:
                          int(rank < sg["featured_per_day"]), now))
             count += 1
     con.commit()
-    return {"scored": len(ready), "segments": count,
+    return {"scored": len(ready), "segments": count, "judged": judged,
             "suggested_reject": sum(1 for c in con.execute(
                 "SELECT 1 FROM clips WHERE trip_id=? AND bucket='suggested_reject'", (trip["id"],)))}
+
+
+def _viewpoint(s, alt_rank, alt_varies: bool) -> np.ndarray:
+    """High for the trip's high places (if the trip climbs at least 50 m) and for stopping after moving
+    (pulled over at a view). 0 otherwise."""
+    spd = np.nan_to_num(s["tel_speed"])
+    n = len(spd)
+    out = np.zeros(n)
+    if alt_varies and "tel_altitude" in s:
+        out = np.maximum(out, np.nan_to_num(alt_rank(s["tel_altitude"])))
+    for k in range(n):
+        if spd[k] < 1.0 and spd[max(0, k - 60):k].size and spd[max(0, k - 60):k].mean() > 5.0:
+            out[k: k + 30] = np.maximum(out[k: k + 30], 1.0)
+    return out
+
+
+LABELS = {"telemetry": "big motion (sensors)", "visual_motion": "lots happening on screen",
+          "look": "sharp and well lit", "sound": "loud reaction", "scenery": "colorful, open scenery",
+          "novelty": "new scenery", "steady": "steady shot", "rough": "rough terrain",
+          "winding": "winding road/trail", "viewpoint": "viewpoint"}
 
 
 def _why(pk, contrib, bonus, s) -> str:
@@ -244,10 +312,8 @@ def _why(pk, contrib, bonus, s) -> str:
     air = s.get("tel_airtime")
     if air is not None and np.nan_to_num(air[max(0, pk - 2):pk + 3]).sum() >= 0.3:
         parts.append((8.0, f"airtime {np.nan_to_num(air[max(0, pk - 2):pk + 3]).sum():.1f} s"))
-    labels = {"telemetry": "big motion (sensors)", "visual_motion": "lots happening on screen",
-              "look": "sharp and well lit", "sound": "loud reaction"}
     for k, v in contrib.items():
-        parts.append((float(v[pk]), labels[k]))
+        parts.append((float(v[pk]), LABELS.get(k, k)))
     spd = s.get("tel_speed")
     if spd is not None and np.isfinite(spd[pk]) and spd[pk] > 5:
         parts.append((0.2, f"{spd[pk] * 3.6:.0f} km/h"))

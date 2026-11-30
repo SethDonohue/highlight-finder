@@ -21,12 +21,8 @@ from pathlib import Path
 
 from . import __version__, analyze, config, db, export, media, score
 
-PROFILE_HELP = {
-    "mtb": "mountain biking: GoPro motion, jumps and speed count most",
-    "snowboard": "snowboarding: GoPro motion, airtime and speed count most",
-    "pickleball": "pickleball: movement on screen and sound count most",
-    "travel": "travel: good-looking shots and sound count most",
-}
+PROFILE_HELP = config.DEFAULTS["profile_notes"]
+ADD = "+add"
 CAMERA_FOLDERS = re.compile(r"^(dcim|\d{3}gopro|\d{3}media|camera|videos?|movies?)$", re.I)
 PORT = 8765
 
@@ -179,6 +175,67 @@ class UI:
         except (EOFError, KeyboardInterrupt):
             self.say()
             raise Quit from None
+
+    def multi(self, options: list[tuple[str, str]], ticked: set, add_label: str | None = None,
+              back: bool = True, help: str | None = None):
+        """Checklist. Up/down move, Space ticks, Enter finishes; a number ticks that row.
+        Returns the ticked keys in list order, or ADD when the add row is chosen.
+        `ticked` (a set) is updated in place, so ticks survive a trip to the add row."""
+        rows_opts = list(options) + ([(ADD, add_label)] if add_label else [])
+        cur = 0
+        width = max(20, shutil.get_terminal_size((80, 24)).columns - 1)
+        hint = "  ↑↓ move   Space tick   Enter done" + ("   ? help" if help else "") + \
+            ("   b back" if back else "") + "   q quit"
+        rows = len(rows_opts) + 2
+        note = ""
+
+        def draw(first: bool) -> None:
+            if not first:
+                self.out.write(f"\033[{rows}A")
+            for i, (k, label) in enumerate(rows_opts):
+                box = "   " if k == ADD else ("[x]" if k in ticked else "[ ]")
+                text = f"  {'❯' if i == cur else ' '} {box} {label}"[:width]
+                self.out.write("\r\033[K" + (self.b(text) if i == cur else text) + "\n")
+            self.out.write("\r\033[K" + (f"  {note}" if note else "")[:width] + "\n")
+            self.out.write("\r\033[K" + self.dim(hint[:width]) + "\n")
+            self.out.flush()
+
+        self.out.write("\033[?25l")
+        draw(True)
+        raw = getattr(self.keys, "session", None)
+        try:
+            with raw() if raw else contextlib.nullcontext():
+                while True:
+                    k = self._key()
+                    note = ""
+                    if k in ("up", "k"):
+                        cur = (cur - 1) % len(rows_opts)
+                    elif k in ("down", "j"):
+                        cur = (cur + 1) % len(rows_opts)
+                    elif k == " " and rows_opts[cur][0] != ADD:
+                        ticked.symmetric_difference_update({rows_opts[cur][0]})
+                    elif k.isdigit() and 1 <= int(k) <= len(options):
+                        cur = int(k) - 1
+                        ticked.symmetric_difference_update({rows_opts[cur][0]})
+                    elif k == "enter" or (k == " " and rows_opts[cur][0] == ADD):
+                        if rows_opts[cur][0] == ADD:
+                            return ADD
+                        if not ticked:
+                            note = "Tick at least one (Space), then Enter."
+                        else:
+                            return [o for o, _ in options if o in ticked]
+                    elif k.lower() == "q":
+                        raise Quit
+                    elif k in ("b", "esc") and back:
+                        raise Back
+                    elif k == "?" and help:
+                        self.out.write(f"  {help}\n")
+                        draw(True)
+                        continue
+                    draw(False)
+        finally:
+            self.out.write("\033[?25h")
+            self.out.flush()
 
     def ask(self, title: str, *, why: str, required: bool = True, default: str | None = None,
             choices: dict[str, str] | None = None, example: str | None = None, more: str | None = None,
@@ -401,7 +458,7 @@ def trip_stats(con, tid: int) -> dict:
         "clips": q("SELECT COUNT(*) FROM clips WHERE trip_id=?"),
         "seconds": q("SELECT COALESCE(SUM(duration),0) FROM clips WHERE trip_id=?"),
         "read": q("SELECT COUNT(*) FROM signal_runs r JOIN clips c ON c.id=r.clip_id "
-                  "WHERE c.trip_id=? AND r.stage='signals' AND r.status='done'"),
+                  f"WHERE c.trip_id=? AND r.stage='signals' AND r.status='done' AND r.detail LIKE '%{analyze.SIGNALS_V}'"),
         "unscored": q("SELECT COUNT(*) FROM clips WHERE trip_id=? AND bucket='pending'"),
         "junk": q("SELECT COUNT(*) FROM clips WHERE trip_id=? AND bucket='suggested_reject'"),
         "telemetry": q("SELECT COUNT(*) FROM clips WHERE trip_id=? AND has_gpmf=1"),
@@ -618,10 +675,91 @@ class Guide:
             self.ui.say(f"  '{t['name']}' already exists ({st['clips']} clips). New videos will be added; ones already read are skipped.")
 
     def q_profile(self, ans, mem) -> None:
-        default = (ans["existing"]["profile"] if ans.get("existing") else None) or mem.get("last_profile") or "mtb"
-        ans["profile"] = self.ui.ask(
-            "Activity", why="Sets what counts as a highlight.", choices=PROFILE_HELP, default=default,
-            more="It changes how motion, sound and looks are weighted. You can re-score later with another one.")
+        ui = self.ui
+        st = config.load(self.home)
+        notes = st.get("profile_notes", {})
+        names = list(st["profiles"])
+        prev = (ans.get("profile") or (ans["existing"]["profile"] if ans.get("existing") else None)
+                or mem.get("last_profile") or "mtb")
+        chosen = {a for a in config.activities(prev) if a in names} or {"mtb"}
+        why = "What happens in this footage? Pick all that apply; each clip is judged by the one that fits it best."
+        more = ("Each activity weighs things differently: action and speed for mtb, scenery and new views for a "
+                "road trip, rough terrain for off-road. With several, a scenic drive clip is judged as a road trip "
+                "and a trail clip as mtb, so nothing gets left out. Not listed? Add your own; it starts from one "
+                "it's like, and Claude can tune it later.")
+        if ui.keys:
+            while True:
+                ui.say()
+                ui.say(ui.b("Activity (required, pick one or more)"))
+                ui.say(f"  {why}")
+                got = ui.multi([(k, f"{k:<11} {notes.get(k, '')}") for k in names], chosen,
+                               add_label="+ Add your own...", help=more)
+                if got != ADD:
+                    ans["profile"] = ",".join(got)
+                    return
+                name = self.add_activity()
+                if name:
+                    names.append(name)
+                    notes = config.load(self.home).get("profile_notes", {})
+                    chosen.add(name)
+        else:
+            def check(raw: str) -> list[str]:
+                acts = []
+                for x in raw.split(","):
+                    x = config.normalize_name(x)
+                    if not x:
+                        continue
+                    pre = [k for k in names if k.startswith(x)]
+                    acts.append(x if x in names or len(pre) != 1 else pre[0])   # "pickle" -> pickleball
+                acts = list(dict.fromkeys(acts))
+                if not acts:
+                    raise ValueError("Type at least one activity.")
+                return acts
+            ui.say()
+            for k in names:
+                ui.say(f"    {k:<11} {notes.get(k, '')}")
+            acts = ui.ask("Activity", why=why + " Separate several with commas; a new name is added as your own.",
+                          default=",".join(a for a in names if a in chosen), example="roadtrip, offroad", more=more, check=check)
+            final = []
+            for a in acts:
+                if a in names:
+                    final.append(a)
+                elif self.add_activity(a):
+                    final.append(a)
+            if not final:
+                raise Back
+            ans["profile"] = ",".join(final)
+
+    def add_activity(self, name: str | None = None) -> str | None:
+        """Ask for a new activity's name (if not given) and which built-in it's most like; save it."""
+        ui = self.ui
+        st = config.load(self.home)
+
+        def check(raw: str) -> str:
+            n = config.normalize_name(raw)
+            if not config.NAME_RE.match(n):
+                raise ValueError("Use letters, numbers and dashes (up to 30), like kayaking or scenic-drive.")
+            if n in st["profiles"]:
+                raise ValueError(f"{n} is already in the list.")
+            return n
+        try:
+            if name is None:
+                name = ui.ask("New activity name", why="Your own activity, like kayaking or scenic-drive.",
+                              example="kayaking", check=check)
+            else:
+                name = check(name)
+            like = ui.ask(f"Which is {name} most like?",
+                          why="It starts with that activity's idea of a highlight. Claude can fine-tune it later.",
+                          choices={**{k: st.get("profile_notes", {}).get(k, "") for k in st["profiles"]},
+                                   "even-mix": "no idea: weigh everything evenly"},
+                          default="travel")
+        except (Back, ValueError) as e:
+            if isinstance(e, ValueError):
+                ui.say(f"  {e}")
+            return None
+        config.add_profile(self.home, name, None if like == "even-mix" else like, "added in hlf guided mode")
+        ui.say(f"  Added {name} (starts like {like}). It'll be in the list next time too.")
+        return name
 
     def q_more(self, ans, mem) -> None:
         while True:
@@ -640,7 +778,7 @@ class Guide:
         ui.say()
         ui.say(ui.b("Ready to start"))
         ui.say(f"  Trip:      {ans['name']}")
-        ui.say(f"  Activity:  {ans['profile']}")
+        ui.say(f"  Activity:  {config.label(ans['profile'])}")
         for p in ans["paths"]:
             ui.say(f"  Footage:   {p}")
         ui.say(f"  {describe_footage(s)}")

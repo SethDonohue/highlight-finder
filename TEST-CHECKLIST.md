@@ -1,4 +1,4 @@
-# Mac test checklist (v0.2.1)
+# Mac test checklist (v0.3.0)
 
 **Install (one line)**
 - [ ] Paste in Terminal: `curl -fsSL https://raw.githubusercontent.com/SethDonohue/highlight-finder/main/install.sh | bash`
@@ -12,6 +12,13 @@
 - [ ] Try Enter on the folder question (says it's required), `?` (more help) and `b` (goes back)
 - [ ] Trip name default makes sense (not "DCIM" or "100GOPRO"); activity accepts a number or a name
 - [ ] The summary shows free space and a `hlf run ...` command; Enter starts it
+
+**Activities (new in v0.3.0)**
+- [ ] The Activity question is a checklist: Space ticks/unticks, Enter finishes; it won't finish with nothing ticked
+- [ ] "+ Add your own..." asks a name and what it's most like; ticks you made before are still there afterwards, and the new one shows next time
+- [ ] Run a driving day with roadtrip + offroad: calm, scenic stretches get picks (not marked as junk or dead); picks say "roadtrip:" or "offroad:"
+- [ ] A trip with mtb + roadtrip: trail clips are judged as mtb, scenic drive clips as roadtrip
+- [ ] Note any scenic moment it missed, or a boring stretch it picked
 
 **While it runs**
 - [ ] Progress lines update in place; time left appears after a few clips

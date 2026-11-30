@@ -4,7 +4,7 @@ Finds the best moments in GoPro and phone trip footage, flags junk, and hands yo
 
 ## Status
 
-**v0.2.1**: guided mode with arrow-key menus (just type `hlf`) and a one-line installer, on top of v0.1.0's ingest, GoPro telemetry, junk triage, highlight proposals, review UI (Mac and phone) and DaVinci Resolve rough cut. Next: AI signals (search, sound events, transcripts), then the rendered final cut. See `CHANGELOG.md` and `TEST-CHECKLIST.md`.
+**v0.3.0**: several activities per trip (plus your own), each clip judged by the one that fits it best, and scenery-aware picks for drives and hikes. Guided mode with arrow-key menus (just type `hlf`) and a one-line installer, on top of v0.1.0's ingest, GoPro telemetry, junk triage, highlight proposals, review UI (Mac and phone) and DaVinci Resolve rough cut. Next: AI signals (search, sound events, transcripts), then the rendered final cut. See `CHANGELOG.md` and `TEST-CHECKLIST.md`.
 
 ## Install on the Mac (one line, about 10 minutes)
 
@@ -29,6 +29,23 @@ Type `hlf` on its own. It asks what you want to do, then walks you through it. I
 - **When it's done:** a summary (possible junk, highlight picks) and next steps: review on the Mac, review on your phone, make the Resolve rough cut, add more footage. **Final cut** is listed but arrives in a later version.
 
 It remembers your last folder and activity, so the next trip is mostly pressing Enter. Everything below can also be done with commands.
+
+## Activities
+
+Pick one or more per trip; each clip is judged by the one that fits it best, so a scenic highway stretch and a trail run in the same trip both get picks.
+
+| Activity | Looks for |
+|---|---|
+| mtb, snowboard, skiing | GoPro motion, jumps and speed; some scenery |
+| roadtrip | Scenery, new views, steady shots, viewpoints; motion barely matters |
+| offroad | Rough terrain, winding trails, scenery |
+| hiking | Scenery, viewpoints, steady shots |
+| water | Scenery, sound, movement (beach, kayak, boat) |
+| city | New sights, sound, movement |
+| pickleball | Movement on screen and sound |
+| travel | Good-looking shots, scenery and sound |
+
+Add your own in guided mode ("+ Add your own...") or with `hlf add-activity kayaking --like water --reason "..."`. `hlf activities` lists them with their weights.
 
 ## Commands (optional)
 

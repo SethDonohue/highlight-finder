@@ -9,24 +9,61 @@ import copy
 import datetime as dt
 import json
 import os
+import re
 from pathlib import Path
 
 DEFAULT_HOME = Path(os.environ.get("HLF_HOME", Path.home() / "HighlightFinder"))
 
-# Weights per activity profile (spec: "Scoring and segment selection").
-# semantic/saliency signals arrive in later phases; until then their weight
-# is redistributed across the signals that exist.
-_ACTION = {"telemetry": 0.35, "visual_motion": 0.15, "look": 0.15,
-           "semantic": 0.15, "sound": 0.15, "saliency": 0.05}
+# What a highlight is made of. Each is 0..1 per second, ranked within the trip.
+COMPONENTS = {
+    "telemetry": "big motion (GoPro sensors: shake, spin, jumps, speed)",
+    "visual_motion": "lots happening on screen",
+    "look": "sharp and well lit",
+    "sound": "loud moment compared with the surrounding sound",
+    "scenery": "colorful, contrasty, open views (sky, horizon)",
+    "novelty": "new scenery compared with the last minute or so",
+    "steady": "steady, smooth shot",
+    "rough": "rough terrain (fast vibration, GoPro)",
+    "winding": "winding road or trail (GPS turns, GoPro)",
+    "viewpoint": "high viewpoint for the trip, or stopped after moving (GoPro GPS)",
+}
+
+
+def _w(**kw) -> dict:
+    tot = sum(kw.values())
+    return {k: round(v / tot, 4) for k, v in kw.items()}
+
+
+# Weights per activity. A trip can have several; each clip is judged by the one that fits it best.
+# Weights are redistributed over the signals a clip actually has (phones have no GoPro sensors).
+_ACTION = dict(telemetry=35, visual_motion=15, look=10, sound=10, scenery=10, novelty=5, viewpoint=5,
+               rough=5, winding=5)
+_SNOW = dict(telemetry=35, visual_motion=15, look=10, sound=10, scenery=15, novelty=5, viewpoint=5, winding=5)
 
 DEFAULTS: dict = {
     "profiles": {
-        "mtb": dict(_ACTION),
-        "snowboard": dict(_ACTION),
-        "pickleball": {"telemetry": 0.15, "visual_motion": 0.25, "look": 0.10,
-                       "semantic": 0.20, "sound": 0.20, "saliency": 0.10},
-        "travel": {"telemetry": 0.05, "visual_motion": 0.10, "look": 0.30,
-                   "semantic": 0.25, "sound": 0.20, "saliency": 0.10},
+        "mtb": _w(**_ACTION),
+        "snowboard": _w(**_SNOW),
+        "skiing": _w(**_SNOW),
+        "roadtrip": _w(scenery=35, novelty=25, steady=15, look=10, viewpoint=10, winding=5),
+        "offroad": _w(rough=25, scenery=20, winding=15, telemetry=15, novelty=10, look=5, viewpoint=5, sound=5),
+        "hiking": _w(scenery=35, viewpoint=20, steady=15, novelty=15, look=10, sound=5),
+        "water": _w(scenery=30, sound=20, visual_motion=20, look=15, novelty=10, telemetry=5),
+        "city": _w(novelty=30, sound=25, visual_motion=20, look=15, scenery=10),
+        "pickleball": _w(visual_motion=35, sound=30, telemetry=15, look=15, scenery=5),
+        "travel": _w(scenery=25, look=20, sound=20, novelty=15, visual_motion=10, steady=5, viewpoint=5),
+    },
+    "profile_notes": {
+        "mtb": "mountain biking: GoPro motion, jumps, speed; some scenery",
+        "snowboard": "snowboarding: GoPro motion, airtime, speed; some scenery",
+        "skiing": "skiing: GoPro motion, airtime, speed; some scenery",
+        "roadtrip": "road trip / highway drive: scenery, new views, steady shots",
+        "offroad": "off-road driving: rough terrain, winding trails, scenery",
+        "hiking": "hiking: scenery, viewpoints, steady shots",
+        "water": "beach, kayak, boat: scenery, sound, movement",
+        "city": "city / walking: new sights, sound, movement",
+        "pickleball": "pickleball: movement on screen and sound",
+        "travel": "travel: good-looking shots, scenery and sound",
     },
     "triage": {
         "min_clip_s": 3.0,        # shorter clips are suggested as accidental
@@ -34,8 +71,9 @@ DEFAULTS: dict = {
         "dark_brightness": 20,    # mean luma 0-255
         "freeze_motion": 0.6,     # mean abs frame difference 0-255
         "blur_pct": 0.05,         # sharpness below this trip percentile
+        "scenic_rank": 0.5,       # a still shot this scenic (trip rank) isn't "no change on screen" junk
     },
-    "dead": {"activity_max": 0.25, "min_run_s": 20},
+    "dead": {"activity_max": 0.25, "min_run_s": 20},   # calm AND not scenic for this long = dead
     "segments": {
         "peak_pct": 85, "grow_pct": 60, "min_s": 4, "max_s": 20,
         "lead_s": 2.0, "tail_s": 1.5, "merge_gap_s": 3.0, "max_merged_s": 30,
@@ -106,3 +144,55 @@ def reset(home: Path, reason: str) -> None:
     log = home / "tuning-log.md"
     with log.open("a") as f:
         f.write(f"| {dt.datetime.now():%Y-%m-%d %H:%M} | ALL | overrides | defaults | {reason} |\n")
+
+
+# ---------------------------------------------------------------- activities
+
+NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,29}$")
+
+
+def activities(profile: str | None) -> list[str]:
+    """A trip's activities, stored as 'roadtrip,offroad'."""
+    return [a.strip() for a in (profile or "mtb").split(",") if a.strip()] or ["mtb"]
+
+
+def label(acts) -> str:
+    if isinstance(acts, str):
+        acts = activities(acts)
+    return " + ".join(acts)
+
+
+def normalize_name(raw: str) -> str:
+    """'Scenic Drive' -> 'scenic-drive'."""
+    return re.sub(r"[^a-z0-9-]+", "-", raw.strip().lower()).strip("-")
+
+
+def unknown(home: Path, acts) -> list[str]:
+    known = load(home)["profiles"]
+    return [a for a in acts if a not in known]
+
+
+def add_profile(home: Path, name: str, like: str | None, reason: str) -> dict:
+    """Save a new activity whose weights start from `like` (or an even mix) and log it."""
+    name = normalize_name(name)
+    if not NAME_RE.match(name):
+        raise ValueError("Use letters, numbers and dashes (up to 30), like scenic-drive.")
+    current = load(home)
+    if name in current["profiles"]:
+        raise ValueError(f"There's already an activity called {name}.")
+    if like and like not in current["profiles"]:
+        raise ValueError(f"Unknown activity to copy: {like}")
+    weights = dict(current["profiles"][like]) if like else _w(**{k: 1 for k in COMPONENTS})
+    note = f"your own, started like {like}" if like else "your own, an even mix"
+    home.mkdir(parents=True, exist_ok=True)
+    p = home / "settings.json"
+    over = json.loads(p.read_text()) if p.exists() else {}
+    over.setdefault("profiles", {})[name] = weights
+    over.setdefault("profile_notes", {})[name] = note
+    p.write_text(json.dumps(over, indent=2))
+    log = home / "tuning-log.md"
+    if not log.exists():
+        log.write_text("# Tuning log\n\n| When | Setting | Old | New | Reason |\n| --- | --- | --- | --- | --- |\n")
+    with log.open("a") as f:
+        f.write(f"| {dt.datetime.now():%Y-%m-%d %H:%M} | profiles.{name} | (new) | like {like or 'even mix'} | {reason} |\n")
+    return weights

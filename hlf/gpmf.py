@@ -159,10 +159,13 @@ def telemetry_series(packets_by_offset, n_seconds: int, low_g: float = 0.35, min
                 if key == "GPS9" and v.shape[1] >= 9:
                     bad |= v[:, 8] < 2  # no 2D/3D fix
                 speed[bad] = np.nan
-                gps_t.append(t); gps_v.append(np.column_stack([speed, v[:, 2]]))
+                lat, lon = v[:, 0].copy(), v[:, 1].copy()
+                lat[bad] = np.nan
+                lon[bad] = np.nan
+                gps_t.append(t); gps_v.append(np.column_stack([speed, v[:, 2], lat, lon]))
                 break
     res = {k: np.full(n_seconds, np.nan) for k in
-           ("accel_dev", "accel_mean", "gyro", "speed", "altitude", "airtime")}
+           ("accel_dev", "accel_mean", "gyro", "speed", "altitude", "airtime", "rough", "turn")}
     if acc_t:
         t = np.concatenate(acc_t)
         mag = np.linalg.norm(np.vstack(acc_v), axis=1) / G
@@ -173,6 +176,7 @@ def telemetry_series(packets_by_offset, n_seconds: int, low_g: float = 0.35, min
                 res["accel_dev"][s] = m.std()
                 res["accel_mean"][s] = m.mean()
         res["airtime"] = _airtime(t, mag, n_seconds, low_g, min_air_s)
+        res["rough"] = rough_series(t, mag, n_seconds)
     if gyr_t:
         t = np.concatenate(gyr_t)
         w = np.linalg.norm(np.vstack(gyr_v), axis=1)
@@ -184,7 +188,47 @@ def telemetry_series(packets_by_offset, n_seconds: int, low_g: float = 0.35, min
         sec = np.clip(t.astype(int), 0, n_seconds - 1)
         res["speed"] = _bin_mean(sec, v[:, 0], n_seconds)
         res["altitude"] = _bin_mean(sec, v[:, 1], n_seconds)
+        res["turn"] = turn_series(_bin_mean(sec, v[:, 2], n_seconds), _bin_mean(sec, v[:, 3], n_seconds), res["speed"])
     return res
+
+
+def rough_series(t, mag, n: int, window_s: float = 0.2) -> np.ndarray:
+    """Fast vibration per second (g): the shake left after removing slower movement.
+    Bumpy roads and trails score high; smooth pavement and carving score low."""
+    out = np.full(n, np.nan)
+    if len(t) < 10:
+        return out
+    order = np.argsort(t)
+    t, mag = t[order], mag[order]
+    span = max(t[-1] - t[0], 1e-6)
+    k = max(3, int(round(len(t) / span * window_s)))
+    slow = np.convolve(mag, np.ones(k) / k, mode="same")
+    hp = mag - slow
+    sec = np.clip(t.astype(int), 0, n - 1)
+    for s_ in range(n):
+        m = hp[sec == s_]
+        if m.size > 2:
+            out[s_] = m.std()
+    return out
+
+
+def turn_series(lat, lon, speed, min_speed: float = 2.0) -> np.ndarray:
+    """How sharply the path turns (degrees of heading change per second), from GPS.
+    Switchbacks and winding roads score high; straight highway scores near 0."""
+    n = len(lat)
+    out = np.full(n, np.nan)
+    if n < 3:
+        return out
+    la, lo = np.radians(lat), np.radians(lon)
+    dlo = lo[1:] - lo[:-1]
+    y = np.sin(dlo) * np.cos(la[1:])
+    x = np.cos(la[:-1]) * np.sin(la[1:]) - np.sin(la[:-1]) * np.cos(la[1:]) * np.cos(dlo)
+    bearing = np.degrees(np.arctan2(y, x))          # heading from second i to i+1
+    moving = np.nan_to_num(speed[:-1]) >= min_speed
+    bearing[~moving] = np.nan
+    d = np.abs((bearing[1:] - bearing[:-1] + 180) % 360 - 180)
+    out[1:-1] = d
+    return out
 
 
 def _bin_mean(sec, vals, n):

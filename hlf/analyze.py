@@ -22,6 +22,19 @@ from . import db, gpmf
 from .media import IS_MAC
 
 
+# Bump when a stage starts producing new fields; older results are topped up on the next run.
+TELEMETRY_V = "v2"   # + rough terrain, GPS turns
+SIGNALS_V = "v2"     # + scenery (color, contrast, open view), new scenery, steadiness
+
+
+def is_current(con, clip_id: int, stage: str) -> bool:
+    r = con.execute("SELECT status, detail FROM signal_runs WHERE clip_id=? AND stage=?", (clip_id, stage)).fetchone()
+    if not r or r["status"] != "done":
+        return False
+    want = {"telemetry": TELEMETRY_V, "signals": SIGNALS_V}.get(stage)
+    return want is None or (r["detail"] or "").endswith(want)
+
+
 def work_dirs(home: Path, clip_id: int) -> dict:
     d = {k: home / k for k in ("proxies", "frames", "signals", "audio", "small", "telemetry")}
     for p in d.values():
@@ -33,9 +46,12 @@ def work_dirs(home: Path, clip_id: int) -> dict:
 # ---------------------------------------------------------------- telemetry
 
 def run_telemetry(con, home: Path, clip, settings) -> None:
-    if db.stage_status(con, clip["id"], "telemetry") == "done":
+    if is_current(con, clip["id"], "telemetry"):
         return
     files = db.clip_files(con, clip["id"])
+    if db.stage_status(con, clip["id"], "telemetry") == "done" and \
+            not all(Path(f["path"]).exists() for f in files):
+        return  # older telemetry is kept until the drive is back; the top-up is retried next run
     n = max(1, math.ceil(clip["duration"]))
     series = None
     hl: list[float] = []
@@ -63,7 +79,7 @@ def run_telemetry(con, home: Path, clip, settings) -> None:
                 w.writerow([s] + [("" if np.isnan(series[k][s]) else round(float(series[k][s]), 4)) for k in keys])
     con.execute("UPDATE clips SET hilights=? WHERE id=?", (json.dumps(sorted(hl)), clip["id"]))
     db.set_stage(con, clip["id"], "telemetry", "done",
-                 "gpmf" if series is not None else "none")
+                 ("gpmf " if series is not None else "none ") + TELEMETRY_V)
 
 
 # ---------------------------------------------------------------- decode pass
@@ -138,8 +154,35 @@ def _laplacian_var(img: np.ndarray) -> float:
     return float(lap.var())
 
 
+def _scenery(rgb: np.ndarray) -> tuple[float, float, float]:
+    """Colorfulness (Hasler-Suesstrunk), contrast (luma spread 0..1) and open view
+    (share of the top third that is bright and smooth, like sky) for one frame."""
+    r, g, b = rgb[..., 0], rgb[..., 1], rgb[..., 2]
+    rg, yb = r - g, 0.5 * (r + g) - b
+    colorful = float(np.hypot(rg.std(), yb.std()) + 0.3 * np.hypot(rg.mean(), yb.mean()))
+    y = 0.299 * r + 0.587 * g + 0.114 * b
+    lo, hi = np.percentile(y, [5, 95])
+    top = y[: max(2, int(y.shape[0] * 0.35))]
+    grad = np.abs(np.diff(top, axis=0))[:, :-1] + np.abs(np.diff(top, axis=1))[:-1, :]
+    contrast = float((hi - lo) / 255.0)
+    open_ = float(((grad < 6) & (top[:-1, :-1] > 110)).mean())
+    open_ *= min(1.0, contrast / 0.25)   # a flat gray wall or ceiling isn't an open view
+    return colorful, contrast, open_
+
+
+def _novelty(thumbs: np.ndarray, near: int = 8, far: int = 60) -> np.ndarray:
+    """How unlike anything in the previous minute each second looks (0 = seen it, higher = new).
+    Seconds just before are skipped so steady driving through the same view doesn't count as new."""
+    n = len(thumbs)
+    out = np.full(n, np.nan)
+    for k in range(near, n):
+        past = thumbs[max(0, k - far): k - near + 1]
+        out[k] = float(np.abs(past - thumbs[k]).mean(axis=(1, 2, 3)).min())
+    return out
+
+
 def run_signals(con, home: Path, clip, settings) -> None:
-    if db.stage_status(con, clip["id"], "signals") == "done":
+    if is_current(con, clip["id"], "signals"):
         return
     cid = clip["id"]
     d = work_dirs(home, cid)
@@ -151,6 +194,7 @@ def run_signals(con, home: Path, clip, settings) -> None:
     frames = raw[: (raw.size // (64 * 36)) * 64 * 36].reshape(-1, 36, 64).astype(np.float32)
     bright = np.full(n, np.nan)
     motion = np.full(n, np.nan)
+    shake = np.full(n, np.nan)
     if len(frames):
         diffs = np.concatenate([[0.0], np.abs(np.diff(frames, axis=0)).mean(axis=(1, 2))])
         means = frames.mean(axis=(1, 2))
@@ -159,14 +203,27 @@ def run_signals(con, home: Path, clip, settings) -> None:
             if means[sl].size:
                 bright[s] = means[sl].mean()
                 motion[s] = diffs[sl][1:].mean() if diffs[sl].size > 1 else diffs[sl].mean()
-    sig["brightness"], sig["motion"] = bright, motion
+            # jumpy change from frame to frame = shaky; steady change (a smooth drive or pan) isn't
+            w = diffs[max(1, s * sf - 1):(s + 1) * sf + 1]
+            if w.size >= 3:
+                shake[s] = float(np.abs(np.diff(w)).mean() / (w.mean() + 2.0))
+    sig["brightness"], sig["motion"], sig["shake"] = bright, motion, shake
 
-    sharp = np.full(n, np.nan)
+    sharp, colorful, contrast, open_ = (np.full(n, np.nan) for _ in range(4))
     jpgs = sorted(d["frames_clip"].glob("*.jpg"))
+    thumbs = []
     for k, j in enumerate(jpgs[:n]):
         with Image.open(j) as im:
             sharp[k] = math.log1p(_laplacian_var(np.asarray(im.convert("L"), dtype=np.float32)))
-    sig["sharpness"] = sharp
+            rgb = im.convert("RGB")
+            small = np.asarray(rgb.resize((96, 54)), dtype=np.float32)
+            colorful[k], contrast[k], open_[k] = _scenery(small)
+            thumbs.append(np.asarray(rgb.resize((16, 9)), dtype=np.float32) / 255.0)
+    novelty = np.full(n, np.nan)
+    if thumbs:
+        novelty[: len(thumbs)] = _novelty(np.stack(thumbs))
+    sig["sharpness"], sig["colorful"], sig["contrast"], sig["open"], sig["novelty"] = \
+        sharp, colorful, contrast, open_, novelty
 
     loud = np.full(n, np.nan)
     peak = np.full(n, np.nan)
@@ -195,7 +252,7 @@ def run_signals(con, home: Path, clip, settings) -> None:
         for k in t.files:
             sig["tel_" + k] = t[k][:n]
     np.savez_compressed(d["signals"] / f"{cid}.npz", **sig)
-    db.set_stage(con, cid, "signals", "done")
+    db.set_stage(con, cid, "signals", "done", SIGNALS_V)
 
 
 def analyze_trip(con, home: Path, trip, settings, log=print, progress=None) -> dict:
@@ -208,7 +265,8 @@ def analyze_trip(con, home: Path, trip, settings, log=print, progress=None) -> d
     done = failed = 0
     for i, c in enumerate(clips, 1):
         try:
-            if all(db.stage_status(con, c["id"], s) == "done" for s in ("telemetry", "decode", "signals")):
+            if db.stage_status(con, c["id"], "decode") == "done" and \
+                    all(is_current(con, c["id"], s) for s in ("telemetry", "signals")):
                 done += 1
                 done_s += c["duration"] or 0
                 continue

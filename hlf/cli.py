@@ -15,13 +15,33 @@ def _home(a) -> Path:
     return Path(a.home).expanduser() if a.home else config.DEFAULT_HOME
 
 
+def _activities(home: Path, raw: str | None) -> str | None:
+    """'mtb, roadtrip' -> 'mtb,roadtrip', after checking each one exists."""
+    if not raw:
+        return None
+    acts = list(dict.fromkeys(config.normalize_name(x) for x in raw.split(",") if x.strip()))
+    bad = config.unknown(home, acts)
+    if bad:
+        known = ", ".join(config.load(home)["profiles"])
+        sys.exit(f"Unknown activity: {', '.join(bad)}. Known: {known}. "
+                 f"Add one with: hlf add-activity NAME --like roadtrip --reason ...")
+    return ",".join(acts)
+
+
+def _trip_with_profile(con, home: Path, a):
+    prof = _activities(home, getattr(a, "profile", None))
+    trip = db.get_trip(con, a.trip, create_profile=prof or "mtb")
+    if prof and trip["profile"] != prof:
+        con.execute("UPDATE trips SET profile=? WHERE id=?", (prof, trip["id"]))
+        con.commit()
+        trip = db.get_trip(con, a.trip)
+    return trip
+
+
 def cmd_ingest(a):
     home = _home(a)
     con = db.connect(home)
-    trip = db.get_trip(con, a.trip, create_profile=a.profile)
-    if a.profile and trip["profile"] != a.profile:
-        con.execute("UPDATE trips SET profile=? WHERE id=?", (a.profile, trip["id"]))
-        con.commit()
+    trip = _trip_with_profile(con, home, a)
     r = media.ingest(con, trip["id"], [Path(p) for p in a.paths])
     print(f"Ingested: {r['new_files']} new files -> {r['new_clips']} new clips ({r['files_found']} found).")
 
@@ -38,14 +58,18 @@ def cmd_score(a):
     home = _home(a)
     con = db.connect(home)
     trip = db.get_trip(con, a.trip)
-    r = score.score_trip(con, home, trip, config.load(home))
-    print(f"Scored {r['scored']} clips: {r['segments']} proposed segments, "
+    r = score.score_trip(con, home, trip, config.load(home), log=lambda *_: None)
+    print(f"Scored {r['scored']} clips ({config.label(trip['profile'])}): {r['segments']} proposed segments, "
           f"{r.get('suggested_reject', 0)} clips suggested as junk.")
+    if r.get("judged") and len(config.activities(trip["profile"])) > 1:
+        print("Judged as: " + ", ".join(f"{k} {v} clips" for k, v in r["judged"].items()))
 
 
 def cmd_run(a):
     if a.paths:
         cmd_ingest(a)
+    elif a.profile:
+        _trip_with_profile(db.connect(_home(a)), _home(a), a)
     cmd_analyze(a)
     cmd_score(a)
     print("Next: `hlf serve` (or `hlf serve --lan` to review from your phone).")
@@ -57,7 +81,7 @@ def cmd_status(a):
     tid = trip["id"]
     q = lambda sql: con.execute(sql, (tid,)).fetchone()[0]
     print(json.dumps({
-        "trip": trip["name"], "profile": trip["profile"],
+        "trip": trip["name"], "profile": trip["profile"], "activities": config.activities(trip["profile"]),
         "clips": q("SELECT COUNT(*) FROM clips WHERE trip_id=?"),
         "hours": round(q("SELECT COALESCE(SUM(duration),0) FROM clips WHERE trip_id=?") / 3600, 2),
         "gopro_clips": q("SELECT COUNT(*) FROM clips WHERE trip_id=? AND camera='gopro'"),
@@ -194,6 +218,24 @@ def cmd_guide(a):
     guide.main(_home(a))
 
 
+def cmd_activities(a):
+    st = config.load(_home(a))
+    for name, w in st["profiles"].items():
+        top = sorted(w.items(), key=lambda kv: -kv[1])[:4]
+        note = st.get("profile_notes", {}).get(name, "")
+        print(f"{name:<12} {note}")
+        print(f"{'':<12} weights: " + ", ".join(f"{k} {v:.2f}" for k, v in top))
+
+
+def cmd_add_activity(a):
+    try:
+        w = config.add_profile(_home(a), a.name, a.like, a.reason)
+    except ValueError as e:
+        sys.exit(str(e))
+    print(f"Added {config.normalize_name(a.name)} (like {a.like or 'an even mix'}): "
+          + ", ".join(f"{k} {v:.2f}" for k, v in sorted(w.items(), key=lambda kv: -kv[1]) if v))
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(prog="hlf", description="Highlight Finder. Run `hlf` with no command for the guided mode.")
     p.add_argument("--home", help="working folder (default ~/HighlightFinder or $HLF_HOME)")
@@ -203,17 +245,22 @@ def main(argv=None):
     def trip_arg(sp, required=True):
         sp.add_argument("--trip", required=required)
 
-    profiles = list(config.DEFAULTS["profiles"])
+    prof_help = "activity, or several separated by commas: " + ", ".join(config.DEFAULTS["profiles"]) + \
+        " (or one you added). Default for a new trip: mtb"
     s = sub.add_parser("ingest", help="find footage and index it (originals are never modified)")
-    trip_arg(s); s.add_argument("--profile", choices=profiles, default="mtb"); s.add_argument("paths", nargs="+")
+    trip_arg(s); s.add_argument("--profile", help=prof_help); s.add_argument("paths", nargs="+")
     s.set_defaults(f=cmd_ingest)
     s = sub.add_parser("analyze", help="telemetry + one decode pass + signals (resumable)")
     trip_arg(s); s.set_defaults(f=cmd_analyze)
     s = sub.add_parser("score", help="triage junk and propose highlight segments")
     trip_arg(s); s.set_defaults(f=cmd_score)
     s = sub.add_parser("run", help="ingest (if paths given), analyze and score")
-    trip_arg(s); s.add_argument("--profile", choices=profiles, default="mtb"); s.add_argument("paths", nargs="*")
+    trip_arg(s); s.add_argument("--profile", help=prof_help); s.add_argument("paths", nargs="*")
     s.set_defaults(f=cmd_run)
+    s = sub.add_parser("activities", help="list activities and what each looks for"); s.set_defaults(f=cmd_activities)
+    s = sub.add_parser("add-activity", help="add your own activity, starting from one it's like (logged)")
+    s.add_argument("name"); s.add_argument("--like", help="activity to copy weights from (default: even mix)")
+    s.add_argument("--reason", required=True); s.set_defaults(f=cmd_add_activity)
     s = sub.add_parser("status", help="counts for a trip, as JSON"); trip_arg(s); s.set_defaults(f=cmd_status)
     s = sub.add_parser("list", help="list segments by score")
     trip_arg(s); s.add_argument("--status", default="proposed", choices=["proposed", "kept", "rejected", "all"])

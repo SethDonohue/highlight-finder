@@ -249,18 +249,58 @@ def test_arrow_yes_no_and_choices():
 @needs_ffmpeg
 def test_new_trip_with_arrow_keys(footage, tmp_path):
     home = tmp_path / "home"
+    names = list(guide.config.DEFAULTS["profiles"])
+    to_offroad = names.index("offroad")
     text = session(
         home,
-        [str(footage), "Moab", ""],          # typed: folder, name, no more folders
-        keys=["enter",                        # main menu: Start a new trip (first option)
-              "down", "down", "enter",        # activity: mtb -> snowboard -> pickleball
-              "enter",                        # Start? Yes
-              "down", "down", "down", "enter",  # next steps: final cut (coming later)
-              "6",                            # back to main menu
-              "q"])
-    assert "↑↓ move" in text and "✓ Scoring" in text and "coming in a later version" in text
+        [str(footage), "Moab", "kayaking", ""],   # typed: folder, name, new activity, no more folders
+        keys=["enter",                            # main menu: Start a new trip
+              " ",                                # untick mtb
+              *["down"] * to_offroad, " ",        # tick offroad
+              "up", " ",                          # tick roadtrip (just above)
+              "up", "up", "up", "up", "enter",    # wrap up to "+ Add your own..." (types kayaking)
+              "enter",                            # most like: travel (default)
+              "enter",                            # checklist again, kayaking ticked: done
+              "enter",                            # Start? Yes
+              "6", "q"])
+    assert "Space tick" in text and "Added kayaking (starts like travel)" in text
+    assert "Activity:  roadtrip + offroad + kayaking" in text
+    assert "✓ Scoring" in text
     con = sqlite3.connect(home / "index.db")
-    assert con.execute("SELECT profile FROM trips WHERE name='Moab'").fetchone()[0] == "pickleball"
+    assert con.execute("SELECT profile FROM trips WHERE name='Moab'").fetchone()[0] == "roadtrip,offroad,kayaking"
+    assert "kayaking" in guide.config.load(home)["profiles"]
+    assert "profiles.kayaking" in (home / "tuning-log.md").read_text()
+
+
+def test_checklist_keys():
+    kfn, _ = feeder(["enter", "2", "down", " ", "enter"])
+    out = io.StringIO()
+    ui = guide.UI(lambda p: "", out, color=False, keys=kfn)
+    opts = [("a", "A"), ("b", "B"), ("c", "C")]
+    kept = {"a"}
+    kfn2, _ = feeder([" ", "down", " ", "up", "up", "enter"])   # untick a, tick b, go to the add row
+    ui.keys = kfn2
+    assert ui.multi(opts, kept, add_label="+ Add") == guide.ADD
+    assert kept == {"b"}                                       # ticks survive the trip to "+ Add"
+    ui.keys = kfn
+    assert ui.multi(opts, set()) == ["b", "c"]                 # nothing ticked: Enter is refused
+    assert "Tick at least one" in out.getvalue()
+    kfn, _ = feeder(["up", "enter"])
+    ui.keys = kfn
+    assert ui.multi(opts, {"a"}, add_label="+ Add") == guide.ADD
+    kfn, _ = feeder(["esc"])
+    ui.keys = kfn
+    with pytest.raises(guide.Back):
+        ui.multi(opts, {"a"})
+
+
+def test_typed_activities_and_new_one(tmp_path):
+    home = tmp_path / "home"
+    g = guide.Guide(home, guide.UI(feeder(["roadtrip, off, kayaking", "water"])[0], io.StringIO(), color=False))
+    ans = {}
+    g.q_profile(ans, {})
+    assert ans["profile"] == "roadtrip,offroad,kayaking"       # prefix "off" -> offroad, kayaking is new
+    assert guide.config.load(home)["profiles"]["kayaking"] == guide.config.DEFAULTS["profiles"]["water"]
 
 
 def test_typed_menus_without_a_terminal(monkeypatch):

@@ -31,3 +31,24 @@ def footage(tmp_path_factory) -> Path:
        "-filter_complex", "[0:v][1:v]concat=n=2:v=1[v];[2:a]volume='if(between(t,27,29),30,1)':eval=frame[a]",
        "-map", "[v]", "-map", "[a]", *x264, "-c:a", "aac", str(d / "20261001_141500.mp4"))
     return d.parent
+
+
+@pytest.fixture(scope="session")
+def drive_footage(tmp_path_factory) -> Path:
+    """A made-up trip mixing a calm scenic drive with a busy, loud, colorless action clip.
+    Scenic: a sky band over a slowly changing colorful fractal, no sound, little motion.
+    Action: a moving black-and-white test pattern with loud bursts."""
+    d = tmp_path_factory.mktemp("drive") / "day1"
+    d.mkdir()
+    x264 = ["-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p"]
+    ff("-f", "lavfi", "-i", "color=c=0x8EC9F0:size=640x140:rate=30:duration=45",
+       "-f", "lavfi", "-i", "mandelbrot=size=640x220:rate=30:end_scale=0.6", "-f", "lavfi",
+       "-i", "anullsrc=r=48000:cl=mono", "-filter_complex", "[1:v]trim=duration=45,setpts=PTS-STARTPTS[m];[0:v][m]vstack[v]",
+       "-map", "[v]", "-map", "2:a", "-t", "45", *x264, "-c:a", "aac", str(d / "20261005_101000.mp4"))
+    ff("-f", "lavfi", "-i", "testsrc2=size=640x360:rate=30:duration=45",
+       "-f", "lavfi", "-i", "anoisesrc=d=45:a=0.02", "-filter_complex",
+       "[0:v]hue=s=0[v];[1:a]volume='if(lt(mod(t,9),2),25,1)':eval=frame[a]", "-map", "[v]", "-map", "[a]",
+       "-t", "45", *x264, "-c:a", "aac", str(d / "20261005_120000.mp4"))
+    # a dull, unchanging gray shot: still junk (frozen and not scenic)
+    ff("-f", "lavfi", "-i", "color=c=gray:size=640x360:rate=30:duration=30", *x264, str(d / "20261005_130000.mp4"))
+    return d.parent
