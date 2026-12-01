@@ -220,10 +220,12 @@ async function renderHighlights() {
   const v = $('#player');
   v.addEventListener('timeupdate', () => {
     const s = cur(); if (!s) return;
-    if (!state.whole && (v.currentTime >= s.end_s || v.currentTime < s.start_s - 0.5)) v.currentTime = s.start_s;
+    if (!state.whole && !v.paused && (v.currentTime >= s.end_s || v.currentTime < s.start_s - 0.5)) v.currentTime = s.start_s;
     drawChart(v.currentTime); showTime();
   });
-  v.addEventListener('play', ppIcon); v.addEventListener('pause', ppIcon);
+  v.addEventListener('play', () => {   // playing again from a paused end-of-highlight preview: loop from the start
+    const s = cur(); if (s && !state.whole && v.currentTime >= s.end_s - 0.1) v.currentTime = s.start_s; ppIcon(); });
+  v.addEventListener('pause', ppIcon);
   v.addEventListener('click', playPause);
   v.addEventListener('loadedmetadata', applyRotation);
   swipe($('.vwrap'));
@@ -304,6 +306,11 @@ async function decide(status) {
   else { renderInfo(); renderList(); }
 }
 function nudge(key, dir) { const s = cur(); setEdge(key, +(s[key] + dir*0.5).toFixed(2)); }
+function showEdge(key) {   // pause on the exact frame at the start or end until you press play
+  const s = cur(), v = $('#player'); v.pause(); setWhole(false);
+  v.currentTime = key === 'start_s' ? s.start_s : Math.max(s.start_s, s.end_s - 0.04);
+  drawChart(v.currentTime);
+}
 function setEdge(key, t) {   // move the start or end, then show it
   const s = cur(), dur = s.clip_duration || 1e9; t = Math.max(0, Math.min(dur, +t.toFixed(2)));
   if (key === 'start_s' && t > s.end_s - 1) return toast('Start must be at least 1 s before the end');
@@ -311,8 +318,7 @@ function setEdge(key, t) {   // move the start or end, then show it
   s[key] = t;
   $('#range').textContent = `${fmt(s.start_s)}–${fmt(s.end_s)}`; drawChart(); renderList();
   toast(`${key === 'start_s' ? 'Start' : 'End'} ${fmt(t)}`);
-  const v = $('#player'); setWhole(false);
-  v.currentTime = key === 'start_s' ? s.start_s : Math.max(s.start_s, s.end_s - 2); play();
+  showEdge(key);
   clearTimeout(s._save); s._save = setTimeout(() => update({start_s: s.start_s, end_s: s.end_s}), 350);
 }
 function rate(n) { const s = cur(); update({rating: s.rating === n ? null : n}).then(() =>
@@ -436,12 +442,12 @@ function chartInput() {
     if (!drag) return; const s = cur(), t = +tAt(e).toFixed(2), v = $('#player');
     if (drag === 'seek') { if (!state.whole && (t < s.start_s || t > s.end_s)) setWhole(true); v.currentTime = t; drawChart(t); return; }
     if (drag === 'start_s') s.start_s = Math.min(t, s.end_s - 1); else s.end_s = Math.max(t, s.start_s + 1);
-    v.pause(); v.currentTime = s[drag]; drawChart(s[drag]);
+    showEdge(drag);
     $('#range').textContent = `${fmt(s.start_s)}–${fmt(s.end_s)}`;
   };
   c.addEventListener('pointermove', move);
-  const end = () => { if (drag === 'start_s' || drag === 'end_s') { const s = cur();
-      update({start_s: s.start_s, end_s: s.end_s}).then(() => { renderList(); restart(); }); }
+  const end = () => { if (drag === 'start_s' || drag === 'end_s') { const s = cur(), k = drag;
+      update({start_s: s.start_s, end_s: s.end_s}).then(() => { renderList(); showEdge(k); }); }
     drag = null; };
   c.addEventListener('pointerup', end); c.addEventListener('pointercancel', end);
 }

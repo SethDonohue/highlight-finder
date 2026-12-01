@@ -1,5 +1,8 @@
 # Changelog
 
+## v0.3.4 (2026-11-30)
+- Moving the start or end (dragging a handle or with the keys) now pauses on that exact frame and stays there, instead of jumping back to the start. Press play to carry on; from the end it plays the highlight from its start.
+
 ## v0.3.3 (2026-11-30)
 - Trim from the keyboard: I sets the start and O sets the end at the playhead; Shift+left/right moves the start and Option+left/right moves the end by half a second. The video jumps to the changed edge and a short message confirms it. "Start here" and "End here" buttons under More do the same.
 - Shortcuts keep working after clicking the Top picks box or choosing a trip (only the tag and note boxes take typing).

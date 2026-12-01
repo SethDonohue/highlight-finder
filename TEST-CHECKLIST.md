@@ -1,4 +1,4 @@
-# Mac test checklist (v0.3.3)
+# Mac test checklist (v0.3.4)
 
 **Install (one line)**
 - [ ] Paste in Terminal: `curl -fsSL https://raw.githubusercontent.com/SethDonohue/highlight-finder/main/install.sh | bash`
@@ -12,6 +12,11 @@
 - [ ] Try Enter on the folder question (says it's required), `?` (more help) and `b` (goes back)
 - [ ] Trip name default makes sense (not "DCIM" or "100GOPRO"); activity accepts a number or a name
 - [ ] The summary shows free space and a `hlf run ...` command; Enter starts it
+
+**Edge preview (new in v0.3.4)**
+- [ ] Drag the end handle and let go: the video stays paused on the new last frame (no jump back)
+- [ ] Same with Option+arrows (end) and Shift+arrows or I (start)
+- [ ] Press Space or play: it plays the highlight from its start
 
 **Keyboard trimming (new in v0.3.3)**
 - [ ] I sets the start and O sets the end where the video is; a message confirms it
