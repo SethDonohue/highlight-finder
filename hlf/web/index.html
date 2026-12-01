@@ -112,6 +112,10 @@
   .two { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
   .export .panel { padding:16px; margin-bottom:10px; }
   code { background:#000; padding:2px 6px; border-radius:6px; font-size:13px; word-break:break-all; }
+  .toast { position:fixed; left:50%; bottom:calc(var(--bar) + 24px + env(safe-area-inset-bottom)); transform:translateX(-50%);
+    background:var(--s3); color:var(--ink); padding:8px 14px; border-radius:999px; font-size:14px; z-index:20;
+    opacity:0; transition:opacity .2s; pointer-events:none; white-space:nowrap; }
+  .toast.show { opacity:1; }
   .keys { color:var(--faint); font-size:12px; text-align:center; margin-top:20px; }
 </style>
 </head>
@@ -141,8 +145,12 @@
   <button class="keep" onclick="decide('kept')">Keep</button>
   <button onclick="go(1)" title="Next (↓)">›</button>
 </div></div>
+<div class="toast" id="toast"></div>
 <script>
 const $ = s => document.querySelector(s);
+let toastTimer = null;
+function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 1600); }
 const PAGE = 10;
 const state = { trip:null, tab:'hl', filter:'proposed', items:[], cur:0, page:0, lanes:{}, sound:false, speed:1,
                 whole:false, adding:null, parts:[], legendKey:null, junkPage:0 };
@@ -207,7 +215,7 @@ async function renderHighlights() {
     <div class="listhead"><span id="count"></span><div class="pager">
       <button id="prevp" onclick="setPage(state.page-1)">‹ Prev</button><button id="nextp" onclick="setPage(state.page+1)">Next ›</button></div></div>
     <div class="list" id="list"></div>
-    <div class="keys">Space play · R restart · ← → 5 s · &lt; &gt; speed · M sound · L loop/whole · K keep · X reject · ↓ ↑ next/previous · 1–5 rate · [ ] { } move start/end<br>
+    <div class="keys">Space play · R restart · ← → 5 s · I / O set start / end here · Shift+← → move start · Option+← → move end · &lt; &gt; speed · M sound · L loop/whole · K keep · X reject · ↓ ↑ next/previous · 1–5 rate<br>
       Chart: tap to jump there · drag the white handles to change start and end</div>`;
   const v = $('#player');
   v.addEventListener('timeupdate', () => {
@@ -267,9 +275,11 @@ function renderInfo() {
     <div class="parts" id="parts"></div>
     <details class="more"><summary>More: fine-tune, rate, tags, note</summary><div class="more-body">
       <div class="nudge">
-        <button onclick="nudge('start_s',-1)">◀ start</button><button onclick="nudge('start_s',1)">start ▶</button>
-        <button onclick="nudge('end_s',-1)">◀ end</button><button onclick="nudge('end_s',1)">end ▶</button>
+        <button onclick="nudge('start_s',-1)" title="Shift+←">◀ start</button><button onclick="nudge('start_s',1)" title="Shift+→">start ▶</button>
+        <button onclick="nudge('end_s',-1)" title="Option+←">◀ end</button><button onclick="nudge('end_s',1)" title="Option+→">end ▶</button>
       </div>
+      <div class="row" style="display:flex;gap:6px"><button style="flex:1" onclick="setEdge('start_s', $('#player').currentTime)">Start here (I)</button>
+        <button style="flex:1" onclick="setEdge('end_s', $('#player').currentTime)">End here (O)</button></div>
       <div class="stars" id="stars">${[1,2,3,4,5].map(n => `<button class="${(s.rating||0)>=n?'on':''}" onclick="rate(${n})">★</button>`).join('')}</div>
       <input placeholder="Tags, comma separated" value="${esc(JSON.parse(s.tags || '[]').join(', '))}" onchange="setTags(this.value)">
       <input placeholder="Note" value="${esc(s.note||'')}" onchange="update({note:this.value})">
@@ -293,9 +303,18 @@ async function decide(status) {
   if (was !== status && state.cur < state.items.length - 1) select(state.cur + 1, false);
   else { renderInfo(); renderList(); }
 }
-function nudge(key, dir) { const s = cur(); const v = +(s[key] + dir*0.5).toFixed(2);
-  if (key === 'start_s' && v >= s.end_s - 1) return; if (key === 'end_s' && v <= s.start_s + 1) return;
-  update({[key]: v}).then(() => { $('#range').textContent = `${fmt(s.start_s)}–${fmt(s.end_s)}`; drawChart(); renderList(); }); }
+function nudge(key, dir) { const s = cur(); setEdge(key, +(s[key] + dir*0.5).toFixed(2)); }
+function setEdge(key, t) {   // move the start or end, then show it
+  const s = cur(), dur = s.clip_duration || 1e9; t = Math.max(0, Math.min(dur, +t.toFixed(2)));
+  if (key === 'start_s' && t > s.end_s - 1) return toast('Start must be at least 1 s before the end');
+  if (key === 'end_s' && t < s.start_s + 1) return toast('End must be at least 1 s after the start');
+  s[key] = t;
+  $('#range').textContent = `${fmt(s.start_s)}–${fmt(s.end_s)}`; drawChart(); renderList();
+  toast(`${key === 'start_s' ? 'Start' : 'End'} ${fmt(t)}`);
+  const v = $('#player'); setWhole(false);
+  v.currentTime = key === 'start_s' ? s.start_s : Math.max(s.start_s, s.end_s - 2); play();
+  clearTimeout(s._save); s._save = setTimeout(() => update({start_s: s.start_s, end_s: s.end_s}), 350);
+}
 function rate(n) { const s = cur(); update({rating: s.rating === n ? null : n}).then(() =>
   document.querySelectorAll('#stars button').forEach((b, k) => b.classList.toggle('on', (s.rating||0) > k))); }
 function setTags(v) { update({tags: v.split(',').map(x => x.trim()).filter(Boolean)}); }
@@ -465,7 +484,14 @@ function playAt(t) { const v = $('#player'); setWhole(true); v.currentTime = t; 
 
 // ---------------------------------------------------------------- keyboard
 document.addEventListener('keydown', e => {
-  if (state.tab !== 'hl' || ['INPUT','SELECT','TEXTAREA'].includes(e.target.tagName) || !state.items.length || e.metaKey || e.ctrlKey) return;
+  const typing = e.target.tagName === 'TEXTAREA' || (e.target.tagName === 'INPUT' && !['checkbox','radio','button'].includes(e.target.type));
+  if (state.tab !== 'hl' || typing || !state.items.length || e.metaKey || e.ctrlKey) return;
+  if (e.target.tagName === 'SELECT' || e.target.type === 'checkbox') e.target.blur();   // keys belong to the review
+  // trimming: Shift+arrows move the start, Option/Alt+arrows move the end, I/O set them at the playhead
+  if ((e.shiftKey || e.altKey) && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+    e.preventDefault(); nudge(e.shiftKey ? 'start_s' : 'end_s', e.key === 'ArrowLeft' ? -1 : 1); return; }
+  if (e.code === 'KeyI' && !e.altKey) { e.preventDefault(); setEdge('start_s', $('#player').currentTime); return; }
+  if (e.code === 'KeyO' && !e.altKey) { e.preventDefault(); setEdge('end_s', $('#player').currentTime); return; }
   const map = {k:()=>decide('kept'), x:()=>decide('rejected'), ' ':playPause, r:restart,
     ArrowLeft:()=>jump(-5), ArrowRight:()=>jump(5), m:toggleSound, l:toggleWhole,
     '>':()=>cycleSpeed(1), '<':()=>cycleSpeed(-1), '.':()=>cycleSpeed(1), ',':()=>cycleSpeed(-1),
@@ -522,7 +548,7 @@ document.querySelectorAll('[data-f]').forEach(b => b.onclick = () => {
   document.querySelectorAll('[data-f]').forEach(x => x.classList.toggle('on', x === b));
   state.filter = b.dataset.f; render(); });
 $('#featured').onchange = render;
-$('#trip').onchange = e => { state.trip = e.target.value; state.junkPage = 0; render(); };
+$('#trip').onchange = e => { state.trip = e.target.value; state.junkPage = 0; e.target.blur(); render(); };
 window.addEventListener('resize', () => drawChart());
 loadTrips();
 </script>

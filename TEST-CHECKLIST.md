@@ -1,4 +1,4 @@
-# Mac test checklist (v0.3.2)
+# Mac test checklist (v0.3.3)
 
 **Install (one line)**
 - [ ] Paste in Terminal: `curl -fsSL https://raw.githubusercontent.com/SethDonohue/highlight-finder/main/install.sh | bash`
@@ -12,6 +12,12 @@
 - [ ] Try Enter on the folder question (says it's required), `?` (more help) and `b` (goes back)
 - [ ] Trip name default makes sense (not "DCIM" or "100GOPRO"); activity accepts a number or a name
 - [ ] The summary shows free space and a `hlf run ...` command; Enter starts it
+
+**Keyboard trimming (new in v0.3.3)**
+- [ ] I sets the start and O sets the end where the video is; a message confirms it
+- [ ] Shift+left/right moves the start, Option+left/right moves the end, half a second at a time; the video shows the new edge
+- [ ] Plain left/right still skip 5 s; typing in Tags or Note doesn't trigger shortcuts
+- [ ] After clicking "Top picks" or picking a trip, shortcuts still work
 
 **Review page (new in v0.3.2)**
 - [ ] One player at the top; the list shows 10 picks with Prev/Next, and the page stays quick on a big trip
