@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.3.2 (2026-11-30)
+- Cleaner, faster review page: one player at the top and a list of picks underneath, 10 at a time with Prev/Next (Junk pages the same way). Only one video loads at a time.
+- Keep and Reject sit in a bar at the bottom of the screen (with previous/next); deciding moves to the next pick. Fine-tune, rating, tags and note are under "More".
+- List rows show a still, why it was picked, the time range and a Kept/Rejected badge; tap a row to play it. Upside-down clips' stills are turned too.
+- Picks from the same video no longer overlap: when two are too long to join, the boundary moves to the middle.
+- Adding an extra part that overlaps another pick asks before saving.
+
 ## v0.3.1 (2026-11-30)
 - Review player: play/pause, restart (back to the start of the highlight), back/forward 5 s, speed (0.5x, 1x, 1.5x, 2x; remembered), sound on/off (remembered), and a Loop / Whole clip switch to look around a pick. Keys: Space, R, arrow keys, < >, M, L.
 - Chart: a legend (tap an item to see what it means), a white Highlight score line with a dashed line where picks start, and a Scenery line. GoPro lines only show for GoPro clips. Tap the chart to jump there; drag the white handles to change start and end.

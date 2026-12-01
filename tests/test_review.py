@@ -122,7 +122,11 @@ def test_extra_parts_and_rotation_in_exports(review, tmp_path):
     segs = call(base, "/api/segments?trip=Drive&status=all")
     parent = segs[0]
     assert call(base, f"/api/segment/{parent['id']}", {"status": "kept"})["status"] == "kept"
-    part = call(base, "/api/segment/add", {"parent_id": parent["id"], "start_s": 1.0, "end_s": 4.5})
+    clash = call(base, "/api/segment/add", {"parent_id": parent["id"], "start_s": parent["start_s"],
+                                            "end_s": parent["start_s"] + 2})
+    assert clash["overlap"]                                 # warned, not saved
+    part = call(base, "/api/segment/add", {"parent_id": parent["id"], "start_s": 1.0, "end_s": 4.5,
+                                           "force": True})          # saved anyway when you insist
     assert part["status"] == "kept" and part["why"].startswith("Added by you")
     assert call(base, "/api/segment/add", {"parent_id": parent["id"], "start_s": 2, "end_s": 2.2})["error"]
     parts = call(base, f"/api/clip/{parent['clip_id']}/parts")

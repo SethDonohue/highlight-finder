@@ -1,4 +1,4 @@
-# Mac test checklist (v0.3.1)
+# Mac test checklist (v0.3.2)
 
 **Install (one line)**
 - [ ] Paste in Terminal: `curl -fsSL https://raw.githubusercontent.com/SethDonohue/highlight-finder/main/install.sh | bash`
@@ -12,6 +12,14 @@
 - [ ] Try Enter on the folder question (says it's required), `?` (more help) and `b` (goes back)
 - [ ] Trip name default makes sense (not "DCIM" or "100GOPRO"); activity accepts a number or a name
 - [ ] The summary shows free space and a `hlf run ...` command; Enter starts it
+
+**Review page (new in v0.3.2)**
+- [ ] One player at the top; the list shows 10 picks with Prev/Next, and the page stays quick on a big trip
+- [ ] Tap a row: it plays in the player and the row is highlighted
+- [ ] Keep/Reject in the bottom bar save and move to the next pick; the row gets a Kept/Rejected badge
+- [ ] "More" opens fine-tune, rating, tags and note
+- [ ] Two picks from the same video never overlap
+- [ ] Adding an extra part on top of another pick asks first
 
 **Review player (new in v0.3.1)**
 - [ ] 🔇/🔊 turns sound on for every card and stays on after a refresh

@@ -3,454 +3,518 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0d0f12">
 <title>Highlight Finder</title>
 <style>
-  :root { --bg:#111317; --panel:#1b1e24; --line:#2c3038; --ink:#eceef2; --quiet:#9aa1ad;
-          --keep:#3fb950; --rej:#f85149; --acc:#4c9aff; --warn:#d29922; }
-  * { box-sizing:border-box; }
-  body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.4 -apple-system, system-ui, sans-serif; }
-  header { position:sticky; top:0; z-index:5; background:var(--bg); border-bottom:1px solid var(--line);
-           padding:10px 12px calc(8px); }
-  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
-  select, input, button { font:inherit; color:var(--ink); background:var(--panel); border:1px solid var(--line);
-           border-radius:8px; padding:7px 10px; }
-  button { cursor:pointer; }
-  button.on { border-color:var(--acc); color:#fff; background:#1f3352; }
-  .tabs button { flex:1; }
-  .stats { color:var(--quiet); font-size:13px; margin-top:6px; }
-  main { max-width:860px; margin:0 auto; padding:12px; }
-  .card { background:var(--panel); border:1px solid var(--line); border-radius:12px; margin-bottom:14px; overflow:hidden; }
-  .card.focus { border-color:var(--acc); }
-  .card.kept { box-shadow:inset 4px 0 0 var(--keep); }
-  .card.rejected { box-shadow:inset 4px 0 0 var(--rej); opacity:.6; }
-  .vwrap { width:100%; aspect-ratio:16/9; background:#000; overflow:hidden; position:relative; }
-  video { width:100%; height:100%; display:block; background:#000; transition:transform .2s; }
-  .player { display:flex; gap:6px; align-items:center; flex-wrap:wrap; padding:8px 12px 0; }
-  .player button { padding:8px 10px; min-width:44px; min-height:40px; }
-  .player .time { color:var(--quiet); font-size:13px; margin-left:auto; font-variant-numeric:tabular-nums; }
-  .rotnote { font-size:13px; color:var(--warn); margin-top:4px; }
-  .rotnote button, .parts button { padding:3px 8px; font-size:13px; }
-  .legend { display:flex; flex-wrap:wrap; gap:4px 10px; margin-top:6px; font-size:12px; color:var(--quiet); }
+  :root {
+    --bg:#0d0f12; --s1:#15181d; --s2:#1c2027; --s3:#252a33; --line:#2a2f38;
+    --ink:#eef0f3; --muted:#8c94a0; --faint:#5d6470;
+    --acc:#5b9dff; --keep:#34c759; --rej:#ff5f56; --warn:#f5b83d;
+    --r:14px; --bar:76px;
+  }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html, body { margin:0; background:var(--bg); color:var(--ink);
+    font:15px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif; }
+  button, select, input { font:inherit; color:var(--ink); }
+  button { cursor:pointer; background:var(--s2); border:0; border-radius:10px; padding:8px 12px; min-height:40px; }
+  button:hover { background:var(--s3); }
+  button:disabled { opacity:.4; cursor:default; }
+  button.on { background:#1d3557; color:#cfe1ff; }
+  input, select { background:var(--s2); border:1px solid transparent; border-radius:10px; padding:9px 12px; }
+  input:focus, select:focus { outline:none; border-color:var(--acc); }
+
+  /* header */
+  header { position:sticky; top:0; z-index:10; background:rgba(13,15,18,.92); backdrop-filter:blur(12px);
+    padding:calc(env(safe-area-inset-top) + 10px) 14px 10px; border-bottom:1px solid var(--line); }
+  .top { display:flex; gap:10px; align-items:center; }
+  .top select { flex:1; min-width:0; font-weight:600; background:var(--s1); }
+  .seg { display:flex; background:var(--s1); border-radius:12px; padding:3px; gap:2px; }
+  .seg button { background:none; padding:6px 12px; min-height:34px; border-radius:9px; color:var(--muted); font-size:14px; }
+  .seg button.on { background:var(--s3); color:var(--ink); }
+  .chips { display:flex; gap:6px; margin-top:10px; overflow-x:auto; scrollbar-width:none; align-items:center; }
+  .chips button { background:none; border:1px solid var(--line); border-radius:999px; padding:4px 12px; min-height:32px; font-size:13px; color:var(--muted); white-space:nowrap; }
+  .chips button.on { border-color:var(--acc); color:var(--ink); background:#162338; }
+  .chips label { font-size:13px; color:var(--muted); white-space:nowrap; display:flex; gap:6px; align-items:center; margin-left:4px; }
+  .stats { color:var(--faint); font-size:12px; margin-top:8px; }
+
+  main { max-width:820px; margin:0 auto; padding:14px 14px calc(var(--bar) + 30px + env(safe-area-inset-bottom)); }
+  .panel { background:var(--s1); border-radius:var(--r); overflow:hidden; }
+  .empty { color:var(--muted); text-align:center; padding:60px 20px; }
+
+  /* player */
+  .vwrap { aspect-ratio:16/9; background:#000; overflow:hidden; position:relative; }
+  video { width:100%; height:100%; display:block; transition:transform .2s; }
+  .controls { display:flex; gap:2px; align-items:center; padding:8px 8px 0; flex-wrap:wrap; }
+  .controls button { background:none; min-width:38px; padding:6px 6px; color:var(--ink); }
+  .controls button:hover { background:var(--s2); }
+  .controls button.on { background:#1d3557; }
+  .vtime { position:absolute; right:8px; bottom:8px; background:rgba(0,0,0,.6); color:#fff; font-size:12px;
+    padding:2px 8px; border-radius:999px; font-variant-numeric:tabular-nums; pointer-events:none; }
+  .controls { justify-content:space-between; }
+  .info { padding:6px 14px 14px; }
+  .title { font-size:17px; font-weight:600; line-height:1.3; }
+  .meta { color:var(--muted); font-size:13px; margin-top:2px; }
+  .badge { display:inline-block; font-size:11px; font-weight:600; padding:2px 8px; border-radius:999px; vertical-align:middle; }
+  .badge.kept { background:rgba(52,199,89,.15); color:var(--keep); }
+  .badge.rejected { background:rgba(255,95,86,.15); color:var(--rej); }
+  .note-line { font-size:13px; margin-top:6px; color:var(--warn); display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .note-line button { min-height:28px; padding:3px 10px; font-size:13px; }
+  .claude { font-size:13px; margin-top:6px; color:#b9c4ff; }
+  canvas { width:100%; height:64px; display:block; margin-top:12px; touch-action:none; cursor:pointer; border-radius:8px; background:var(--bg); }
+  .legend { display:flex; flex-wrap:wrap; gap:4px 12px; margin-top:8px; font-size:12px; color:var(--muted); }
   .legend span { cursor:pointer; white-space:nowrap; }
-  .legend i { display:inline-block; width:12px; height:3px; vertical-align:middle; margin-right:4px; border-radius:2px; }
-  .legend-info { font-size:12px; color:var(--ink); margin-top:4px; }
-  .parts { margin-top:8px; font-size:13px; display:grid; gap:6px; }
-  .parts .row { gap:6px; }
-  .adding { border:1px dashed var(--warn); border-radius:8px; padding:6px; }
-  .meta { padding:10px 12px 0; }
-  .why { font-weight:600; }
-  .sub { color:var(--quiet); font-size:13px; }
-  .claude { margin-top:6px; font-size:13px; color:#c9d1ff; }
-  canvas { width:100%; height:64px; display:block; margin-top:8px; touch-action:none; cursor:pointer; }
-  .ctl { padding:10px 12px 12px; display:grid; gap:8px; }
-  .big { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
-  .big button { padding:12px; font-weight:600; }
-  .keep { border-color:var(--keep); } .keep.on { background:#183d22; }
-  .rej { border-color:var(--rej); } .rej.on { background:#4a1c1c; }
+  .legend i { display:inline-block; width:12px; height:3px; vertical-align:middle; margin-right:5px; border-radius:2px; }
+  .legend-info { font-size:12px; color:var(--ink); margin-top:4px; min-height:0; }
+  .parts { margin-top:12px; display:grid; gap:6px; font-size:14px; }
+  .parts .row { display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
+  .parts button { min-height:32px; padding:4px 10px; font-size:13px; }
+  .adding { background:var(--s2); border-radius:10px; padding:10px; }
+  .adding .hint { color:var(--muted); font-size:13px; margin-bottom:8px; }
+  details.more { margin-top:12px; border-top:1px solid var(--line); padding-top:10px; }
+  details.more summary { cursor:pointer; color:var(--muted); font-size:14px; list-style:none; }
+  details.more summary::before { content:"▸ "; } details.more[open] summary::before { content:"▾ "; }
+  .more-body { display:grid; gap:10px; margin-top:10px; }
   .nudge { display:grid; grid-template-columns:repeat(4,1fr); gap:6px; }
-  .nudge button { padding:6px 0; font-size:13px; }
-  .stars button { background:none; border:none; font-size:22px; padding:0 3px; color:#555; }
+  .nudge button { font-size:13px; }
+  .stars { display:flex; gap:2px; }
+  .stars button { background:none; font-size:24px; padding:0 4px; color:var(--faint); min-height:36px; }
   .stars button.on { color:var(--warn); }
-  .triage { display:grid; grid-template-columns:repeat(3,1fr); gap:4px; padding:8px; }
-  .triage img { width:100%; border-radius:6px; display:block; }
-  .empty { color:var(--quiet); text-align:center; padding:40px 0; }
-  .hint { color:var(--quiet); font-size:12px; text-align:center; padding:8px 0 30px; }
-  code { background:#000; padding:2px 5px; border-radius:4px; }
+
+  /* list */
+  .listhead { display:flex; align-items:center; gap:8px; margin:18px 2px 8px; color:var(--muted); font-size:13px; }
+  .listhead .pager { margin-left:auto; display:flex; gap:6px; }
+  .listhead .pager button { min-height:34px; padding:4px 12px; }
+  .list { display:grid; gap:6px; }
+  .item { display:flex; gap:12px; align-items:center; background:var(--s1); border-radius:12px; padding:8px; cursor:pointer; border:1px solid transparent; }
+  .item:hover { background:var(--s2); }
+  .item.cur { border-color:var(--acc); background:#141d2b; }
+  .item.rejected { opacity:.55; }
+  .item img { width:96px; aspect-ratio:16/9; object-fit:cover; border-radius:8px; background:#000; flex:none; }
+  .item .t { font-size:14px; font-weight:500; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .item .m { color:var(--muted); font-size:12px; margin-top:2px; }
+  .item > div { min-width:0; flex:1; }
+
+  /* bottom action bar */
+  .bar { position:fixed; left:0; right:0; bottom:0; z-index:10; background:rgba(13,15,18,.94); backdrop-filter:blur(12px);
+    border-top:1px solid var(--line); padding:10px 14px calc(10px + env(safe-area-inset-bottom)); }
+  .bar .in { max-width:820px; margin:0 auto; display:grid; grid-template-columns:52px 1fr 1fr 52px; gap:8px; }
+  .bar button { min-height:52px; font-weight:600; font-size:16px; border-radius:14px; }
+  .bar .rej { background:rgba(255,95,86,.12); color:var(--rej); }
+  .bar .keep { background:rgba(52,199,89,.14); color:var(--keep); }
+  .bar .rej.on { background:var(--rej); color:#fff; } .bar .keep.on { background:var(--keep); color:#04210d; }
+  .bar.hidden { display:none; }
+
+  /* junk + export */
+  .junk { display:grid; gap:10px; }
+  .junk .panel { padding:12px; }
+  .thumbs { display:grid; grid-template-columns:repeat(3,1fr); gap:4px; margin:10px 0; }
+  .thumbs img { width:100%; border-radius:6px; display:block; }
+  .two { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  .export .panel { padding:16px; margin-bottom:10px; }
+  code { background:#000; padding:2px 6px; border-radius:6px; font-size:13px; word-break:break-all; }
+  .keys { color:var(--faint); font-size:12px; text-align:center; margin-top:20px; }
 </style>
 </head>
 <body>
 <header>
-  <div class="row">
-    <select id="trip"></select>
-    <div class="row tabs" style="flex:1">
+  <div class="top">
+    <select id="trip" aria-label="Trip"></select>
+    <div class="seg" id="tabs">
       <button data-tab="hl" class="on">Highlights</button>
       <button data-tab="junk">Junk</button>
       <button data-tab="export">Export</button>
     </div>
   </div>
-  <div class="row" id="filters" style="margin-top:8px">
+  <div class="chips" id="filters">
     <button data-f="proposed" class="on">To review</button>
     <button data-f="kept">Kept</button>
     <button data-f="rejected">Rejected</button>
     <button data-f="all">All</button>
-    <label class="sub"><input type="checkbox" id="featured" checked> top picks only</label>
+    <label><input type="checkbox" id="featured" checked> Top picks</label>
   </div>
   <div class="stats" id="stats"></div>
 </header>
 <main id="main"></main>
-<div class="hint">Keys: Space play/pause · R restart · ← → 5 s · &lt; &gt; speed · M sound · L loop/whole clip · K keep · X reject · [ ] move start · { } move end · 1–5 rate · ↓ ↑ next/previous<br>Chart: tap to jump there · drag the white handles to change start and end</div>
+<div class="bar hidden" id="bar"><div class="in">
+  <button onclick="go(-1)" title="Previous (↑)">‹</button>
+  <button class="rej" onclick="decide('rejected')">Reject</button>
+  <button class="keep" onclick="decide('kept')">Keep</button>
+  <button onclick="go(1)" title="Next (↓)">›</button>
+</div></div>
 <script>
 const $ = s => document.querySelector(s);
-const state = { trip:null, tab:'hl', filter:'proposed', items:[], focus:0, lanes:{}, sound:false,
-                whole:{}, adding:{}, parts:{}, legendInfo:{} };
-state.speed = 1;
+const PAGE = 10;
+const state = { trip:null, tab:'hl', filter:'proposed', items:[], cur:0, page:0, lanes:{}, sound:false, speed:1,
+                whole:false, adding:null, parts:[], legendKey:null, junkPage:0 };
 try { state.sound = localStorage.getItem('hlf-sound') === '1'; state.speed = +localStorage.getItem('hlf-speed') || 1; } catch (e) {}
 const SPEEDS = [0.5, 1, 1.5, 2];
 const api = (p, body) => fetch(p, body ? {method:'POST', headers:{'Content-Type':'application/json'},
   body:JSON.stringify(body)} : {}).then(r => r.json());
-const fmt = s => { s = Math.max(0, s); const m = Math.floor(s/60); return m + ':' + String((s%60).toFixed(1)).padStart(4,'0'); };
+const fmt = s => { s = Math.max(0, s || 0); const m = Math.floor(s/60); return m + ':' + String((s%60).toFixed(1)).padStart(4,'0'); };
+function esc(s){ return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+const cur = () => state.items[state.cur];
+const isPart = s => (s.why || '').startsWith('Added by you');
+const thumb = s => `/media/frame/${s.clip_id}/${Math.floor((s.start_s + s.end_s) / 2) + 1}.jpg`;
 
+// ---------------------------------------------------------------- trips, tabs
 async function loadTrips() {
   const trips = await api('/api/trips');
-  const sel = $('#trip');
-  sel.innerHTML = trips.map(t => `<option>${esc(t.name)}</option>`).join('');
-  if (!trips.length) { $('#main').innerHTML = '<div class="empty">No trips yet. Run <code>hlf run --trip NAME /path/to/footage</code>.</div>'; return; }
+  $('#trip').innerHTML = trips.map(t => `<option>${esc(t.name)}</option>`).join('');
+  if (!trips.length) { $('#main').innerHTML = '<div class="empty">No trips yet. Run <code>hlf</code> in Terminal to start one.</div>'; return; }
   state.trip = trips[0].name; state.trips = trips; render();
 }
-function esc(s){ return String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
 function stats() {
   const t = (state.trips||[]).find(t => t.name === state.trip); if (!t) return;
-  $('#stats').textContent = `${t.clips} clips · ${t.seconds >= 3600 ? (t.seconds/3600).toFixed(1) + ' h' : Math.round(t.seconds/60) + ' min'} · ${t.segments} proposals · ${t.kept} kept · ${t.junk} suggested junk`;
+  const len = t.seconds >= 3600 ? (t.seconds/3600).toFixed(1) + ' h' : Math.round(t.seconds/60) + ' min';
+  $('#stats').textContent = `${t.activities} · ${t.clips} clips · ${len} · ${t.segments} picks · ${t.kept} kept · ${t.junk} possible junk`;
 }
 async function refreshTrips(){ state.trips = await api('/api/trips'); stats(); }
-
 async function render() {
   stats();
   $('#filters').style.display = state.tab === 'hl' ? '' : 'none';
+  $('#bar').classList.toggle('hidden', state.tab !== 'hl');
   if (state.tab === 'hl') return renderHighlights();
+  const v = $('#player'); if (v) v.pause();
   if (state.tab === 'junk') return renderJunk();
   return renderExport();
 }
 
+// ---------------------------------------------------------------- highlights: one player + a list of 10
 async function renderHighlights() {
   const feat = $('#featured').checked ? 1 : 0;
   state.items = await api(`/api/segments?trip=${encodeURIComponent(state.trip)}&status=${state.filter}&featured=${feat}`);
-  state.focus = 0;
-  const main = $('#main');
-  if (!state.items.length) { main.innerHTML = '<div class="empty">Nothing here.</div>'; return; }
-  main.innerHTML = state.items.map((s, i) => card(s, i)).join('');
-  observe();
-  setFocus(0, false);
-}
-function card(s, i) {
-  const tags = JSON.parse(s.tags || '[]').join(', ');
-  return `<div class="card ${s.status}" id="c${i}" data-i="${i}">
-    <div class="vwrap"><video preload="metadata" playsinline ${state.sound && s.has_audio ? '' : 'muted'} data-src="/media/proxy/${s.clip_id}.mp4" data-i="${i}"></video></div>
-    <div class="player">
-      <button class="pp" onclick="playPause(${i})" title="Play/pause (Space)">▶</button>
-      <button onclick="restart(${i})" title="Restart the highlight (R)">⟲</button>
-      <button onclick="jump(${i},-5)" title="Back 5 s (←)">−5</button>
-      <button onclick="jump(${i},5)" title="Forward 5 s (→)">+5</button>
-      <button class="snd" onclick="toggleSound(${i})" ${s.has_audio ? '' : 'disabled'} title="Sound (M)">${!s.has_audio ? 'no sound' : state.sound ? '🔊' : '🔇'}</button>
-      <button class="spd" onclick="cycleSpeed(1)" title="Playback speed (< >)">${state.speed}×</button>
-      <button class="mode" onclick="toggleWhole(${i})" title="Loop the highlight or play the whole clip (L)">Loop</button>
-      <button onclick="rotate(${i})" title="Rotate 90°">⟳</button>
-      <span class="time"></span>
-    </div>
-    <div class="meta">
-      <div class="why">${esc(s.caption || s.why || 'Moment')}</div>
-      <div class="sub">${esc(s.clip_name)} · ${s.camera} · <span class="range">${fmt(s.start_s)}–${fmt(s.end_s)}</span> · score ${(s.score||0).toFixed(2)}</div>
-      ${s.caption && s.why ? `<div class="sub">${esc(s.why)}</div>` : ''}
-      ${s.claude_note ? `<div class="claude">Claude: ${esc(s.claude_note)}</div>` : ''}
-      <div class="rotnote"></div>
-      <canvas data-clip="${s.clip_id}" data-i="${i}"></canvas>
-      <div class="legend"></div><div class="legend-info"></div>
-      <div class="parts"></div>
-    </div>
-    <div class="ctl">
-      <div class="big">
-        <button class="keep ${s.status==='kept'?'on':''}" onclick="decide(${i},'kept')">Keep</button>
-        <button class="rej ${s.status==='rejected'?'on':''}" onclick="decide(${i},'rejected')">Reject</button>
+  state.cur = 0; state.page = 0; state.adding = null;
+  if (!state.items.length) {
+    $('#bar').classList.add('hidden');
+    $('#main').innerHTML = `<div class="empty">${state.filter === 'proposed' ? 'Nothing left to review here.' : 'Nothing here.'}${feat ? '<br>Untick “Top picks” to see the rest.' : ''}</div>`;
+    return;
+  }
+  $('#main').innerHTML = `
+    <div class="panel">
+      <div class="vwrap"><video id="player" playsinline preload="auto"></video><span class="vtime" id="time"></span></div>
+      <div class="controls">
+        <button id="pp" onclick="playPause()" title="Play/pause (Space)">▶</button>
+        <button onclick="restart()" title="Restart the highlight (R)">⟲</button>
+        <button onclick="jump(-5)" title="Back 5 s (←)">−5</button>
+        <button onclick="jump(5)" title="Forward 5 s (→)">+5</button>
+        <button id="snd" onclick="toggleSound()" title="Sound (M)">🔇</button>
+        <button id="spd" onclick="cycleSpeed(1)" title="Speed (&lt; &gt;)">1×</button>
+        <button id="mode" onclick="toggleWhole()" title="Loop the highlight or play the whole clip (L)">Loop</button>
+        <button onclick="rotate()" title="Rotate 90°">⟳</button>
       </div>
+      <div class="info" id="info"></div>
+    </div>
+    <div class="listhead"><span id="count"></span><div class="pager">
+      <button id="prevp" onclick="setPage(state.page-1)">‹ Prev</button><button id="nextp" onclick="setPage(state.page+1)">Next ›</button></div></div>
+    <div class="list" id="list"></div>
+    <div class="keys">Space play · R restart · ← → 5 s · &lt; &gt; speed · M sound · L loop/whole · K keep · X reject · ↓ ↑ next/previous · 1–5 rate · [ ] { } move start/end<br>
+      Chart: tap to jump there · drag the white handles to change start and end</div>`;
+  const v = $('#player');
+  v.addEventListener('timeupdate', () => {
+    const s = cur(); if (!s) return;
+    if (!state.whole && (v.currentTime >= s.end_s || v.currentTime < s.start_s - 0.5)) v.currentTime = s.start_s;
+    drawChart(v.currentTime); showTime();
+  });
+  v.addEventListener('play', ppIcon); v.addEventListener('pause', ppIcon);
+  v.addEventListener('click', playPause);
+  v.addEventListener('loadedmetadata', applyRotation);
+  swipe($('.vwrap'));
+  chartInput();
+  speedLabel(); soundLabel();
+  select(0, false);
+}
+function setPage(p) {
+  const n = Math.ceil(state.items.length / PAGE); state.page = Math.max(0, Math.min(n - 1, p)); renderList();
+}
+function renderList() {
+  const a = state.page * PAGE, rows = state.items.slice(a, a + PAGE), n = state.items.length;
+  $('#count').textContent = `Picks ${a + 1}–${a + rows.length} of ${n}`;
+  $('#prevp').disabled = state.page === 0; $('#nextp').disabled = a + PAGE >= n;
+  $('#list').innerHTML = rows.map((s, k) => { const i = a + k; return `
+    <div class="item ${s.status} ${i === state.cur ? 'cur' : ''}" onclick="select(${i}, true)">
+      <img loading="lazy" src="${thumb(s)}" alt="" style="${rotOf(s) ? `transform:rotate(${rotOf(s)}deg)${rotOf(s) % 180 ? ' scale(.56)' : ''}` : ''}">
+      <div><div class="t">${esc(s.caption || s.why || 'Moment')}</div>
+        <div class="m">${esc(s.clip_name)} · ${fmt(s.start_s)}–${fmt(s.end_s)} ${s.status !== 'proposed' ? `<span class="badge ${s.status}">${s.status === 'kept' ? 'Kept' : 'Rejected'}</span>` : ''}</div></div>
+    </div>`; }).join('');
+}
+async function select(i, scroll) {
+  i = Math.max(0, Math.min(state.items.length - 1, i));
+  state.cur = i; state.adding = null; state.legendKey = null; state.parts = [];
+  const p = Math.floor(i / PAGE); if (p !== state.page) state.page = p;
+  renderList(); renderInfo();
+  const s = cur(), v = $('#player');
+  const src = `/media/proxy/${s.clip_id}.mp4`;
+  if (v.getAttribute('src') !== src) { v.src = src; v.load(); }
+  setWhole(false, true);
+  const go = () => { v.currentTime = s.start_s; v.playbackRate = state.speed; applyRotation(); play(); };
+  if (v.readyState >= 1 && v.getAttribute('src') === src) go(); else v.addEventListener('loadedmetadata', go, {once:true});
+  v.muted = !state.sound || !s.has_audio; soundLabel();
+  loadLanes(s.clip_id).then(() => { drawChart(); legend(); });
+  loadParts();
+  if (scroll) window.scrollTo({top:0, behavior:'smooth'});
+}
+function go(d) { if (state.items.length) select(state.cur + d, false); }
+function renderInfo() {
+  const s = cur();
+  $('#info').innerHTML = `
+    <div class="title">${esc(s.caption || s.why || 'Moment')} ${s.status !== 'proposed' ? `<span class="badge ${s.status}">${s.status === 'kept' ? 'Kept' : 'Rejected'}</span>` : ''}</div>
+    <div class="meta">${esc(s.clip_name)} · ${esc(s.camera)} · <span id="range">${fmt(s.start_s)}–${fmt(s.end_s)}</span> · score ${(s.score||0).toFixed(2)}</div>
+    ${s.caption && s.why ? `<div class="meta">${esc(s.why)}</div>` : ''}
+    ${s.claude_note ? `<div class="claude">Claude: ${esc(s.claude_note)}</div>` : ''}
+    <div class="note-line" id="rotnote"></div>
+    <canvas id="chart"></canvas>
+    <div class="legend" id="legend"></div><div class="legend-info" id="legend-info"></div>
+    <div class="parts" id="parts"></div>
+    <details class="more"><summary>More: fine-tune, rate, tags, note</summary><div class="more-body">
       <div class="nudge">
-        <button onclick="nudge(${i},'start_s',-1)">◀ start</button>
-        <button onclick="nudge(${i},'start_s',1)">start ▶</button>
-        <button onclick="nudge(${i},'end_s',-1)">◀ end</button>
-        <button onclick="nudge(${i},'end_s',1)">end ▶</button>
+        <button onclick="nudge('start_s',-1)">◀ start</button><button onclick="nudge('start_s',1)">start ▶</button>
+        <button onclick="nudge('end_s',-1)">◀ end</button><button onclick="nudge('end_s',1)">end ▶</button>
       </div>
-      <div class="row">
-        <span class="stars">${[1,2,3,4,5].map(n => `<button class="${(s.rating||0)>=n?'on':''}" onclick="rate(${i},${n})">★</button>`).join('')}</span>
-        <input placeholder="tags, comma separated" value="${esc(tags)}" onchange="setTags(${i}, this.value)" style="flex:1;min-width:120px">
-      </div>
-      <input placeholder="note" value="${esc(s.note||'')}" onchange="update(${i},{note:this.value})">
-    </div>
-  </div>`;
+      <div class="stars" id="stars">${[1,2,3,4,5].map(n => `<button class="${(s.rating||0)>=n?'on':''}" onclick="rate(${n})">★</button>`).join('')}</div>
+      <input placeholder="Tags, comma separated" value="${esc(JSON.parse(s.tags || '[]').join(', '))}" onchange="setTags(this.value)">
+      <input placeholder="Note" value="${esc(s.note||'')}" onchange="update({note:this.value})">
+    </div></details>`;
+  $('#bar .keep').classList.toggle('on', s.status === 'kept');
+  $('#bar .rej').classList.toggle('on', s.status === 'rejected');
+  rotNote();
+  const c = $('#chart'); if (c && !c.dataset.bound) chartInput();
+  renderParts(); legend(); drawChart();   // the panel is rebuilt, so redraw everything in it
 }
 
-const vid = i => document.querySelector(`video[data-i="${i}"]`);
-function play(v) {  // with sound if allowed; browsers may refuse sound until you've tapped the page
-  v.play().catch(() => { if (!v.muted) { v.muted = true; v.play().catch(()=>{}); updateSoundButtons(); } });
+// ---------------------------------------------------------------- decisions
+async function update(patch) {
+  const s = cur(); const r = await api(`/api/segment/${s.id}`, patch);
+  Object.assign(s, r); return s;
 }
-function observe() {
-  const io = new IntersectionObserver(es => es.forEach(e => {
-    const v = e.target;
-    if (e.isIntersecting) {
-      if (!v.getAttribute('src')) { v.src = v.dataset.src; v.load(); }
-      const s = state.items[+v.dataset.i];
-      const seek = () => { if (!state.whole[+v.dataset.i]) v.currentTime = s.start_s; applyRotation(+v.dataset.i); play(v); };
-      if (v.readyState >= 1) seek(); else v.addEventListener('loadedmetadata', seek, {once:true});
-    } else { v.pause(); }
-  }), {threshold:0.6});
-  document.querySelectorAll('video').forEach(v => {
-    const i = +v.dataset.i;
-    io.observe(v);
-    v.addEventListener('timeupdate', () => {
-      const s = state.items[i];
-      if (!state.whole[i] && (v.currentTime >= s.end_s || v.currentTime < s.start_s - 0.5)) v.currentTime = s.start_s;
-      drawLane(i, v.currentTime); showTime(i);
-    });
-    v.addEventListener('play', () => ppIcon(i)); v.addEventListener('pause', () => ppIcon(i));
-    v.addEventListener('click', () => playPause(i));
-    v.addEventListener('loadedmetadata', () => applyRotation(i));
-    v.addEventListener('loadeddata', () => { v.playbackRate = state.speed; });
-    v.playbackRate = state.speed;
-  });
-  document.querySelectorAll('canvas').forEach(c => {
-    const i = +c.dataset.i;
-    chartInput(c, i);
-    loadLanes(+c.dataset.clip).then(() => { drawLane(i); legend(i); });
-  });
-  state.items.forEach((s, i) => { rotNote(i); loadParts(i); });
-  document.querySelectorAll('.card').forEach(el => swipe(el));
+async function decide(status) {
+  const s = cur(); if (!s) return; const was = s.status;
+  await update({status: was === status ? 'proposed' : status});
+  refreshTrips();
+  if (was !== status && state.cur < state.items.length - 1) select(state.cur + 1, false);
+  else { renderInfo(); renderList(); }
 }
+function nudge(key, dir) { const s = cur(); const v = +(s[key] + dir*0.5).toFixed(2);
+  if (key === 'start_s' && v >= s.end_s - 1) return; if (key === 'end_s' && v <= s.start_s + 1) return;
+  update({[key]: v}).then(() => { $('#range').textContent = `${fmt(s.start_s)}–${fmt(s.end_s)}`; drawChart(); renderList(); }); }
+function rate(n) { const s = cur(); update({rating: s.rating === n ? null : n}).then(() =>
+  document.querySelectorAll('#stars button').forEach((b, k) => b.classList.toggle('on', (s.rating||0) > k))); }
+function setTags(v) { update({tags: v.split(',').map(x => x.trim()).filter(Boolean)}); }
 
-// ---------- player
-function ppIcon(i) { const v = vid(i), b = document.querySelector(`#c${i} .pp`); if (v && b) b.textContent = v.paused ? '▶' : '❚❚'; }
-function showTime(i) { const v = vid(i), t = document.querySelector(`#c${i} .time`), s = state.items[i];
-  if (v && t) t.textContent = `${fmt(v.currentTime)} / ${fmt(s.clip_duration||v.duration||0)}`; }
-function playPause(i) { const v = vid(i); if (!v) return; if (!v.getAttribute('src')) { v.src = v.dataset.src; v.load(); }
-  v.paused ? play(v) : v.pause(); }
-function restart(i) { const v = vid(i); if (!v) return; v.currentTime = state.items[i].start_s; play(v); }
-function jump(i, d) { const v = vid(i), s = state.items[i]; if (!v) return;
+// ---------------------------------------------------------------- player
+function play() { const v = $('#player'); if (!v) return;
+  v.play().catch(() => { if (!v.muted) { v.muted = true; soundLabel(); v.play().catch(()=>{}); } }); }
+function ppIcon() { const v = $('#player'); $('#pp').textContent = v.paused ? '▶' : '❚❚'; }
+function showTime() { const v = $('#player'), s = cur(); $('#time').textContent = `${fmt(v.currentTime)} / ${fmt(s.clip_duration || v.duration)}`; }
+function playPause() { const v = $('#player'); v.paused ? play() : v.pause(); }
+function restart() { const v = $('#player'); v.currentTime = cur().start_s; play(); }
+function jump(d) { const v = $('#player'), s = cur();
   const t = Math.min(Math.max(0, v.currentTime + d), (s.clip_duration || v.duration) - 0.1);
-  if (!state.whole[i] && (t < s.start_s || t > s.end_s)) setWhole(i, true);
-  v.currentTime = t; drawLane(i, t); }
-function setWhole(i, on) { state.whole[i] = on; const b = document.querySelector(`#c${i} .mode`);
-  if (b) { b.textContent = on ? 'Whole clip' : 'Loop'; b.classList.toggle('on', on); } }
-function toggleWhole(i) { setWhole(i, !state.whole[i]); if (!state.whole[i]) restart(i); }
-function toggleSound(i) {
-  state.sound = !state.sound;
-  try { localStorage.setItem('hlf-sound', state.sound ? '1' : '0'); } catch (e) {}
-  document.querySelectorAll('video').forEach(v => { v.muted = !state.sound || !state.items[+v.dataset.i].has_audio; });
-  updateSoundButtons(); const v = vid(i); if (v && v.paused) play(v);
+  if (!state.whole && (t < s.start_s || t > s.end_s)) setWhole(true);
+  v.currentTime = t; drawChart(t); }
+function setWhole(on, quiet) { state.whole = on; const b = $('#mode'); if (b) { b.textContent = on ? 'Whole clip' : 'Loop'; b.classList.toggle('on', on); } }
+function toggleWhole() { setWhole(!state.whole); if (!state.whole) restart(); }
+function toggleSound() {
+  state.sound = !state.sound; try { localStorage.setItem('hlf-sound', state.sound ? '1' : '0'); } catch (e) {}
+  const v = $('#player'); v.muted = !state.sound || !cur().has_audio; soundLabel(); if (v.paused) play();
 }
-function updateSoundButtons() { document.querySelectorAll('.card').forEach(el => { const i = +el.dataset.i, b = el.querySelector('.snd'), v = vid(i);
-  if (b && state.items[i] && state.items[i].has_audio) b.textContent = v && !v.muted ? '🔊' : '🔇'; }); }
-
+function soundLabel() { const b = $('#snd'), s = cur(), v = $('#player'); if (!b || !s) return;
+  b.disabled = !s.has_audio; b.textContent = !s.has_audio ? 'No sound' : (v && !v.muted ? '🔊' : '🔇'); }
 function cycleSpeed(d) {
   const k = SPEEDS.indexOf(state.speed);
   state.speed = SPEEDS[((k < 0 ? 1 : k) + d + SPEEDS.length) % SPEEDS.length];
   try { localStorage.setItem('hlf-speed', String(state.speed)); } catch (e) {}
-  document.querySelectorAll('video').forEach(v => { v.playbackRate = state.speed; v.preservesPitch = true; });
-  document.querySelectorAll('.spd').forEach(b => { b.textContent = state.speed + '×'; b.classList.toggle('on', state.speed !== 1); });
+  const v = $('#player'); if (v) { v.playbackRate = state.speed; v.preservesPitch = true; }
+  speedLabel();
+}
+function speedLabel() { const b = $('#spd'); if (b) { b.textContent = state.speed + '×'; b.classList.toggle('on', state.speed !== 1); } }
+function swipe(el) {
+  let x0 = null;
+  el.addEventListener('touchstart', e => { x0 = e.touches[0].clientX; }, {passive:true});
+  el.addEventListener('touchend', e => { if (x0 == null) return; const dx = e.changedTouches[0].clientX - x0; x0 = null;
+    if (Math.abs(dx) > 90) decide(dx > 0 ? 'kept' : 'rejected'); });
 }
 
-// ---------- rotation (degrees clockwise to show it upright)
+// ---------------------------------------------------------------- rotation (degrees clockwise to show it upright)
 const rotOf = s => ((s.rotation_user ?? s.rotation_auto) || 0) % 360;
-function applyRotation(i) { const v = vid(i), s = state.items[i]; if (!v) return; const r = rotOf(s);
+function applyRotation() { const v = $('#player'), s = cur(); if (!v || !s) return; const r = rotOf(s);
   const k = r % 180 ? ((v.videoHeight / v.videoWidth) || 0.5625) : 1;
   v.style.transform = r ? `rotate(${r}deg) scale(${k})` : ''; }
-function rotNote(i) { const s = state.items[i], el = document.querySelector(`#c${i} .rotnote`); if (!el) return;
-  const r = rotOf(s);
-  if (s.rotation_user != null) el.innerHTML = r || s.rotation_auto ? `Rotated ${r}° by you <button onclick="setRotation(${i}, null)">Back to automatic</button>` : '';
-  else if (s.rotation_auto) el.innerHTML = `Turned ${s.rotation_auto}° automatically: ${esc(s.rotation_why || '')} <button onclick="setRotation(${i}, 0)">Undo</button>`;
+function rotNote() { const s = cur(), el = $('#rotnote'); if (!el) return; const r = rotOf(s);
+  if (s.rotation_user != null) el.innerHTML = r || s.rotation_auto ? `Rotated ${r}° by you <button onclick="setRotation(null)">Back to automatic</button>` : '';
+  else if (s.rotation_auto) el.innerHTML = `Turned ${s.rotation_auto}° automatically: ${esc(s.rotation_why || '')} <button onclick="setRotation(0)">Undo</button>`;
   else el.innerHTML = ''; }
-function rotate(i) { setRotation(i, (rotOf(state.items[i]) + 90) % 360); }
-async function setRotation(i, r) {
-  const c = await api(`/api/clip/${state.items[i].clip_id}/rotation`, {rotation: r});
-  state.items.forEach((s, k) => { if (s.clip_id === c.id) { Object.assign(s, {rotation_user: c.rotation_user, rotation_auto: c.rotation_auto, rotation_why: c.rotation_why}); applyRotation(k); rotNote(k); } });
+function rotate() { setRotation((rotOf(cur()) + 90) % 360); }
+async function setRotation(r) {
+  const c = await api(`/api/clip/${cur().clip_id}/rotation`, {rotation: r});
+  state.items.forEach(s => { if (s.clip_id === c.id) Object.assign(s, {rotation_user:c.rotation_user, rotation_auto:c.rotation_auto, rotation_why:c.rotation_why}); });
+  applyRotation(); rotNote(); renderList();
 }
 
-// ---------- chart: lines, legend, tap to seek, drag handles
+// ---------------------------------------------------------------- chart: lines, legend, tap to seek, drag handles
 async function loadLanes(cid){ if (!state.lanes[cid]) state.lanes[cid] = api(`/api/clip/${cid}/lanes`); return state.lanes[cid]; }
 const LANES = {
   score:{c:'#ffffff', n:'Highlight score', d:'What this pick was judged on. Picks start where it rises above the dashed line.'},
   scenery:{c:'#39c5cf', n:'Scenery', d:'Color, contrast and open sky or horizon.'},
-  motion:{c:'#4c9aff', n:'On-screen change', d:'How much the picture changes from moment to moment.'},
+  motion:{c:'#5b9dff', n:'On-screen change', d:'How much the picture changes from moment to moment.'},
   tel_accel_dev:{c:'#f0883e', n:'GoPro shake', d:'Bumps, jumps and shaking felt by the GoPro’s motion sensor.'},
   tel_speed:{c:'#d29922', n:'GoPro speed', d:'Speed from the GoPro’s GPS.'},
   audio_peak:{c:'#a371f7', n:'Loud moments', d:'Sound that is loud compared with the seconds around it.'},
-  sharpness:{c:'#3fb950', n:'Sharpness', d:'Higher means a sharper, less blurry picture.'},
+  sharpness:{c:'#34c759', n:'Sharpness', d:'Higher means a sharper, less blurry picture.'},
 };
-function geom(c, s) { const w = c.clientWidth, dur = s.clip_duration || 1; return {w, dur, x: t => t/dur*w, t: x => Math.min(Math.max(0, x/w*dur), dur)}; }
-async function drawLane(i, t) {
-  const s = state.items[i]; const c = document.querySelector(`canvas[data-i="${i}"]`); if (!c) return;
-  const data = await state.lanes[s.clip_id]; if (!data) return;
+async function drawChart(t) {
+  const s = cur(), c = $('#chart'); if (!s || !c) return;
+  if (!state.lanes[s.clip_id]) return;
+  const data = await state.lanes[s.clip_id]; if (!data || s !== cur()) return;
   const dpr = devicePixelRatio, w = c.width = c.clientWidth * dpr, h = c.height = 64 * dpr;
-  const g = c.getContext('2d'); const dur = s.clip_duration || 1; const X = tt => tt/dur*w;
-  g.fillStyle = 'rgba(76,154,255,.18)'; g.fillRect(X(s.start_s), 0, X(s.end_s) - X(s.start_s), h);
-  const part = state.adding[i];
-  if (part) { g.fillStyle = 'rgba(210,153,34,.3)'; g.fillRect(X(part.a), 0, Math.max(dpr, X(part.b) - X(part.a)), h); }
-  (state.parts[i] || []).forEach(p => { g.fillStyle = 'rgba(63,185,80,.22)'; g.fillRect(X(p.start_s), 0, X(p.end_s) - X(p.start_s), h); });
-  const keys = Object.keys(data.lanes || {}).sort((a, b) => (a === 'score') - (b === 'score'));  // score on top
+  const g = c.getContext('2d'), dur = s.clip_duration || 1, X = tt => tt/dur*w;
+  g.fillStyle = 'rgba(91,157,255,.18)'; g.fillRect(X(s.start_s), 0, X(s.end_s) - X(s.start_s), h);
+  state.parts.forEach(p => { if (p.id !== s.id) { g.fillStyle = 'rgba(52,199,89,.2)'; g.fillRect(X(p.start_s), 0, X(p.end_s) - X(p.start_s), h); } });
+  const a = state.adding; if (a) { g.fillStyle = 'rgba(245,184,61,.3)'; g.fillRect(X(a.a), 0, Math.max(dpr, X(a.b) - X(a.a)), h); }
+  const keys = Object.keys(data.lanes || {}).sort((p, q) => (p === 'score') - (q === 'score'));
   for (const k of keys) {
     const arr = data.lanes[k];
-    g.strokeStyle = (LANES[k] || {}).c || '#888'; g.lineWidth = (k === 'score' ? 2.5 : 1) * dpr; g.beginPath();
-    arr.forEach((y, x) => { const px = x/arr.length*w, py = h - 3*dpr - y*(h - 6*dpr); x ? g.lineTo(px,py) : g.moveTo(px,py); });
+    g.strokeStyle = (LANES[k] || {}).c || '#888'; g.globalAlpha = k === 'score' ? 1 : .75;
+    g.lineWidth = (k === 'score' ? 2.5 : 1.2) * dpr; g.beginPath();
+    arr.forEach((y, x) => { const px = (x + .5)/arr.length*w, py = h - 4*dpr - y*(h - 8*dpr); x ? g.lineTo(px,py) : g.moveTo(px,py); });
     g.stroke();
   }
-  if (data.bar != null) { const y = h - 3*dpr - data.bar*(h - 6*dpr); g.setLineDash([4*dpr, 4*dpr]);
-    g.strokeStyle = 'rgba(255,255,255,.6)'; g.lineWidth = dpr; g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke(); g.setLineDash([]); }
-  for (const e of [s.start_s, s.end_s]) {   // drag handles
+  g.globalAlpha = 1;
+  if (data.bar != null) { const y = h - 4*dpr - data.bar*(h - 8*dpr); g.setLineDash([4*dpr, 4*dpr]);
+    g.strokeStyle = 'rgba(255,255,255,.55)'; g.lineWidth = dpr; g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke(); g.setLineDash([]); }
+  for (const e of [s.start_s, s.end_s]) {
     g.fillStyle = '#fff'; g.fillRect(X(e) - 1.5*dpr, 0, 3*dpr, h);
-    g.fillRect(X(e) - 5*dpr, h/2 - 10*dpr, 10*dpr, 20*dpr);
+    g.beginPath(); g.roundRect ? g.roundRect(X(e) - 5*dpr, h/2 - 11*dpr, 10*dpr, 22*dpr, 3*dpr) : g.rect(X(e) - 5*dpr, h/2 - 11*dpr, 10*dpr, 22*dpr); g.fill();
   }
-  const v = vid(i); const now = t != null ? t : v ? v.currentTime : null;
-  if (now != null) { g.fillStyle = '#ff5c5c'; g.fillRect(X(now) - dpr/2, 0, 1.5*dpr, h); }
+  const v = $('#player'), now = t != null ? t : v ? v.currentTime : null;
+  if (now != null) { g.fillStyle = '#ff5f56'; g.fillRect(X(now) - dpr/2, 0, 1.5*dpr, h); }
 }
-function legend(i) {
-  const s = state.items[i], el = document.querySelector(`#c${i} .legend`); if (!el) return;
+function legend() {
+  const s = cur(), el = $('#legend'); if (!el || !state.lanes[s.clip_id]) return;
   state.lanes[s.clip_id].then(data => {
     const keys = Object.keys(LANES).filter(k => (data.lanes || {})[k]);
-    el.innerHTML = keys.map(k => `<span onclick="legendInfo(${i},'${k}')"><i style="background:${LANES[k].c}"></i>${LANES[k].n}${k === 'score' && data.activity ? ` (${esc(data.activity)})` : ''}</span>`).join('')
-      + `<span onclick="legendInfo(${i},'_')"><i style="background:#ff5c5c"></i>Now playing</span>`;
+    el.innerHTML = keys.map(k => `<span onclick="legendInfo('${k}')"><i style="background:${LANES[k].c}"></i>${LANES[k].n}${k === 'score' && data.activity ? ` (${esc(data.activity)})` : ''}</span>`).join('')
+      + `<span onclick="legendInfo('_')"><i style="background:#ff5f56"></i>Now playing</span>`;
   });
 }
-function legendInfo(i, k) {
-  const el = document.querySelector(`#c${i} .legend-info`); if (!el) return;
-  if (state.legendInfo[i] === k) { state.legendInfo[i] = null; el.textContent = ''; return; }
-  state.legendInfo[i] = k;
+function legendInfo(k) {
+  const el = $('#legend-info'); if (state.legendKey === k) { state.legendKey = null; el.textContent = ''; return; }
+  state.legendKey = k;
   el.textContent = k === '_' ? 'Where the video is now. The shaded band is the highlight; drag its white handles to change it. Tap anywhere on the chart to jump there.'
     : LANES[k].d + (k === 'score' ? '' : ' Each line is scaled to this clip.');
 }
-function chartInput(c, i) {
+function chartInput() {
+  const c = $('#chart'); if (!c || c.dataset.bound) return; c.dataset.bound = '1';
   let drag = null;
-  const at = e => { const r = c.getBoundingClientRect(); return e.clientX - r.left; };
+  const tAt = e => { const r = c.getBoundingClientRect(), s = cur(), dur = s.clip_duration || 1;
+    return Math.min(Math.max(0, (e.clientX - r.left) / r.width * dur), dur); };
+  const xOf = (e, t) => { const r = c.getBoundingClientRect(); return t / (cur().clip_duration || 1) * r.width + r.left; };
   c.addEventListener('pointerdown', e => {
-    const s = state.items[i], G = geom(c, s), x = at(e);
-    const near = (t) => Math.abs(G.x(t) - x) <= 14;
+    const s = cur(); const near = t => Math.abs(xOf(e, t) - e.clientX) <= 14;
     drag = near(s.start_s) ? 'start_s' : near(s.end_s) ? 'end_s' : 'seek';
     c.setPointerCapture(e.pointerId); move(e);
   });
   const move = e => {
-    if (!drag) return;
-    const s = state.items[i], G = geom(c, s), t = +G.t(at(e)).toFixed(2), v = vid(i);
-    if (drag === 'seek') {
-      if (v) { if (!v.getAttribute('src')) { v.src = v.dataset.src; v.load(); }
-        if (!state.whole[i] && (t < s.start_s || t > s.end_s)) setWhole(i, true);
-        v.currentTime = t; }
-      drawLane(i, t); return;
-    }
+    if (!drag) return; const s = cur(), t = +tAt(e).toFixed(2), v = $('#player');
+    if (drag === 'seek') { if (!state.whole && (t < s.start_s || t > s.end_s)) setWhole(true); v.currentTime = t; drawChart(t); return; }
     if (drag === 'start_s') s.start_s = Math.min(t, s.end_s - 1); else s.end_s = Math.max(t, s.start_s + 1);
-    if (v) { v.pause(); v.currentTime = s[drag]; }
-    drawLane(i, s[drag]);
-    const r = document.querySelector(`#c${i} .range`); if (r) r.textContent = `${fmt(s.start_s)}–${fmt(s.end_s)}`;
+    v.pause(); v.currentTime = s[drag]; drawChart(s[drag]);
+    $('#range').textContent = `${fmt(s.start_s)}–${fmt(s.end_s)}`;
   };
   c.addEventListener('pointermove', move);
-  const end = () => {
-    if (drag === 'start_s' || drag === 'end_s') { const s = state.items[i];
-      update(i, {start_s: s.start_s, end_s: s.end_s}).then(() => restart(i)); }
-    drag = null;
-  };
+  const end = () => { if (drag === 'start_s' || drag === 'end_s') { const s = cur();
+      update({start_s: s.start_s, end_s: s.end_s}).then(() => { renderList(); restart(); }); }
+    drag = null; };
   c.addEventListener('pointerup', end); c.addEventListener('pointercancel', end);
 }
 
-// ---------- extra parts of the same video
-async function loadParts(i) {
-  const s = state.items[i]; if ((s.why || '').startsWith('Added by you')) return renderParts(i);
-  state.parts[i] = await api(`/api/clip/${s.clip_id}/parts`); renderParts(i); drawLane(i);
+// ---------------------------------------------------------------- extra parts of the same video
+async function loadParts() {
+  const s = cur(); state.parts = await api(`/api/clip/${s.clip_id}/parts`);
+  if (s === cur()) { renderParts(); drawChart(); }
 }
-function renderParts(i) {
-  const el = document.querySelector(`#c${i} .parts`); if (!el) return; const s = state.items[i];
-  if ((s.why || '').startsWith('Added by you'))
-    return el.innerHTML = `<div class="row"><span class="sub">A part you added.</span><button onclick="deletePart(${s.id})">Delete it</button></div>`;
-  const list = (state.parts[i] || []).map(p => `<div class="row"><span>Extra part ${fmt(p.start_s)}–${fmt(p.end_s)}</span>
-      <button onclick="playPart(${i},${p.start_s})">▶</button><button onclick="deletePart(${p.id}, ${i})">✕</button></div>`).join('');
-  const a = state.adding[i];
-  el.innerHTML = list + (a ? `<div class="adding"><div class="sub">Play or tap the chart to the moment you want, then set its start and end.</div>
-      <div class="row" style="margin-top:6px"><button onclick="partMark(${i},'a')">Set start ${fmt(a.a)}</button>
-      <button onclick="partMark(${i},'b')">Set end ${fmt(a.b)}</button>
-      <button class="keep" onclick="savePart(${i})">Save part</button><button onclick="cancelPart(${i})">Cancel</button></div></div>`
-    : `<div><button onclick="startPart(${i})">+ Keep another part of this video</button></div>`);
+function renderParts() {
+  const el = $('#parts'), s = cur(); if (!el) return;
+  if (isPart(s)) { el.innerHTML = `<div class="row"><span class="meta">A part you added to this video.</span><button onclick="deletePart(${s.id}, true)">Delete it</button></div>`; return; }
+  const list = state.parts.map(p => `<div class="row"><span>Extra part ${fmt(p.start_s)}–${fmt(p.end_s)}</span>
+      <button onclick="playAt(${p.start_s})" title="Play it">▶</button><button onclick="deletePart(${p.id})" title="Delete it">✕</button></div>`).join('');
+  const a = state.adding;
+  el.innerHTML = list + (a ? `<div class="adding"><div class="hint">Play or tap the chart to the moment you want, then set its start and end.</div>
+      <div class="row"><button onclick="partMark('a')">Set start ${fmt(a.a)}</button><button onclick="partMark('b')">Set end ${fmt(a.b)}</button>
+      <button class="on" onclick="savePart()">Save part</button><button onclick="cancelPart()">Cancel</button></div></div>`
+    : `<div class="row"><button onclick="startPart()">+ Keep another part of this video</button></div>`);
 }
-function startPart(i) { const v = vid(i), s = state.items[i]; const t = v ? v.currentTime : s.end_s;
-  const a = t >= s.start_s && t <= s.end_s ? Math.min(s.end_s, (s.clip_duration||t) - 1) : t;
-  state.adding[i] = {a, b: Math.min(a + 5, s.clip_duration || a + 5)}; setWhole(i, true); renderParts(i); drawLane(i); }
-function partMark(i, k) { const v = vid(i), p = state.adding[i]; if (!v || !p) return; p[k] = +v.currentTime.toFixed(2);
-  if (p.b <= p.a) { if (k === 'a') p.b = p.a + 3; else p.a = Math.max(0, p.b - 3); } renderParts(i); drawLane(i); }
-function cancelPart(i) { delete state.adding[i]; renderParts(i); drawLane(i); }
-async function savePart(i) { const p = state.adding[i], s = state.items[i];
-  const r = await api('/api/segment/add', {parent_id: s.id, start_s: p.a, end_s: p.b});
+function startPart() { const v = $('#player'), s = cur(), dur = s.clip_duration || v.duration;
+  let a = v.currentTime; if (a >= s.start_s && a <= s.end_s) a = Math.min(s.end_s, dur - 1);
+  state.adding = {a: +a.toFixed(2), b: +Math.min(a + 5, dur).toFixed(2)}; setWhole(true); renderParts(); drawChart(); }
+function partMark(k) { const p = state.adding; p[k] = +$('#player').currentTime.toFixed(2);
+  if (p.b <= p.a) { if (k === 'a') p.b = p.a + 3; else p.a = Math.max(0, p.b - 3); } renderParts(); drawChart(); }
+function cancelPart() { state.adding = null; renderParts(); drawChart(); }
+async function savePart(force) {
+  const p = state.adding, s = cur();
+  let r = await api('/api/segment/add', {parent_id: s.id, start_s: p.a, end_s: p.b, force: !!force});
+  if (r.overlap) {
+    if (!confirm(`This overlaps ${r.overlap.map(o => fmt(o[0]) + '–' + fmt(o[1])).join(', ')}. Keep it anyway?`)) return;
+    return savePart(true);
+  }
   if (r.error) return alert(r.error);
-  delete state.adding[i]; await loadParts(i); refreshTrips(); }
-async function deletePart(id, i) { if (!confirm('Delete this part you added?')) return;
-  await api(`/api/segment/${id}/delete`, {}); if (i == null) return render(); loadParts(i); refreshTrips(); }
-function playPart(i, t) { const v = vid(i); if (!v) return; setWhole(i, true); v.currentTime = t; play(v); }
+  state.adding = null; await loadParts(); refreshTrips();
+}
+async function deletePart(id, self) { if (!confirm('Delete this part you added?')) return;
+  await api(`/api/segment/${id}/delete`, {}); refreshTrips(); if (self) return renderHighlights(); loadParts(); }
+function playAt(t) { const v = $('#player'); setWhole(true); v.currentTime = t; play(); }
 
-function swipe(el) {
-  let x0 = null;
-  el.addEventListener('touchstart', e => { x0 = ['INPUT','CANVAS','BUTTON','VIDEO'].includes(e.target.tagName) ? null : e.touches[0].clientX; }, {passive:true});
-  el.addEventListener('touchend', e => {
-    if (x0 == null) return; const dx = e.changedTouches[0].clientX - x0; x0 = null;
-    if (Math.abs(dx) > 90) decide(+el.dataset.i, dx > 0 ? 'kept' : 'rejected');
-  });
-}
-async function update(i, patch) {
-  const s = await api(`/api/segment/${state.items[i].id}`, patch);
-  Object.assign(state.items[i], s);
-  const el = $('#c'+i); const keepOpen = el.querySelector('video');
-  el.className = `card ${s.status}` + (i === state.focus ? ' focus' : '');
-  el.querySelector('.keep').classList.toggle('on', s.status === 'kept');
-  el.querySelector('.rej').classList.toggle('on', s.status === 'rejected');
-  el.querySelectorAll('.stars button').forEach((b, k) => b.classList.toggle('on', (s.rating||0) > k));
-  el.querySelector('.range').textContent = `${fmt(s.start_s)}–${fmt(s.end_s)}`;
-  drawLane(i);
-  return s;
-}
-async function decide(i, status) {
-  const cur = state.items[i].status;
-  await update(i, {status: cur === status ? 'proposed' : status});
-  refreshTrips();
-  if (cur !== status) setFocus(Math.min(i+1, state.items.length-1), true);
-}
-function nudge(i, key, dir) { const s = state.items[i]; const v = +(s[key] + dir*0.5).toFixed(2);
-  if (key === 'start_s' && v >= s.end_s - 1) return; if (key === 'end_s' && v <= s.start_s + 1) return;
-  update(i, {[key]: v}); }
-function rate(i, n) { update(i, {rating: state.items[i].rating === n ? null : n}); }
-function setTags(i, v) { update(i, {tags: v.split(',').map(x => x.trim()).filter(Boolean)}); }
-function setFocus(i, scroll) {
-  document.querySelectorAll('.card.focus').forEach(e => e.classList.remove('focus'));
-  state.focus = i; const el = $('#c'+i); if (!el) return; el.classList.add('focus');
-  if (scroll) el.scrollIntoView({behavior:'smooth', block:'center'});
-}
+// ---------------------------------------------------------------- keyboard
 document.addEventListener('keydown', e => {
-  if (state.tab !== 'hl' || e.target.tagName === 'INPUT' || !state.items.length) return;
-  const i = state.focus;
-  const map = {k:()=>decide(i,'kept'), x:()=>decide(i,'rejected'), '[':()=>nudge(i,'start_s',-1), ']':()=>nudge(i,'start_s',1),
-               '{':()=>nudge(i,'end_s',-1), '}':()=>nudge(i,'end_s',1), ' ':()=>playPause(i), r:()=>restart(i),
-               ArrowLeft:()=>jump(i,-5), ArrowRight:()=>jump(i,5), m:()=>toggleSound(i), l:()=>toggleWhole(i),
-               '>':()=>cycleSpeed(1), '<':()=>cycleSpeed(-1), '.':()=>cycleSpeed(1), ',':()=>cycleSpeed(-1),
-               n:()=>setFocus(Math.min(i+1,state.items.length-1),true),
-               ArrowDown:()=>setFocus(Math.min(i+1,state.items.length-1),true), ArrowUp:()=>setFocus(Math.max(i-1,0),true)};
-  const fn = map[e.key] || map[e.key.toLowerCase?.()];
-  if (fn && !e.metaKey && !e.ctrlKey) { e.preventDefault(); fn(); }
-  else if ('12345'.includes(e.key)) rate(i, +e.key);
+  if (state.tab !== 'hl' || ['INPUT','SELECT','TEXTAREA'].includes(e.target.tagName) || !state.items.length || e.metaKey || e.ctrlKey) return;
+  const map = {k:()=>decide('kept'), x:()=>decide('rejected'), ' ':playPause, r:restart,
+    ArrowLeft:()=>jump(-5), ArrowRight:()=>jump(5), m:toggleSound, l:toggleWhole,
+    '>':()=>cycleSpeed(1), '<':()=>cycleSpeed(-1), '.':()=>cycleSpeed(1), ',':()=>cycleSpeed(-1),
+    ArrowDown:()=>go(1), n:()=>go(1), ArrowUp:()=>go(-1), p:()=>go(-1),
+    '[':()=>nudge('start_s',-1), ']':()=>nudge('start_s',1), '{':()=>nudge('end_s',-1), '}':()=>nudge('end_s',1)};
+  const fn = map[e.key] || map[e.key.toLowerCase()];
+  if (fn) { e.preventDefault(); fn(); } else if ('12345'.includes(e.key)) rate(+e.key);
 });
 
+// ---------------------------------------------------------------- junk (10 at a time)
 async function renderJunk() {
   const rows = await api(`/api/triage?trip=${encodeURIComponent(state.trip)}`);
-  const pending = rows.filter(r => r.bucket === 'suggested_reject');
-  $('#main').innerHTML = (pending.length ? `<div class="row" style="margin-bottom:12px">
-      <button class="rej" onclick="confirmAll()">Confirm all ${pending.length} suggested rejects</button></div>` : '')
-    + (rows.length ? rows.map(r => `<div class="card ${r.bucket==='rejected'?'rejected':''}">
-      <div class="meta"><div class="why">${esc(r.bucket_reason || 'rejected')}</div>
-      <div class="sub">${esc(r.name)} · ${r.camera} · ${r.duration.toFixed(1)} s · ${r.bucket === 'rejected' ? 'rejected' : 'suggested'}</div></div>
-      <div class="triage">${r.thumbs.map(t => `<img loading="lazy" src="${t}">`).join('')}</div>
-      <div class="ctl"><div class="big">
-        <button class="rej" onclick="bucket(${r.id},'rejected')">Reject clip</button>
-        <button class="keep" onclick="bucket(${r.id},'candidate_confirmed')">Not junk, keep scoring</button>
-      </div></div></div>`).join('') : '<div class="empty">No junk suggested.</div>');
-  state.junk = pending;
+  const pending = rows.filter(r => r.bucket === 'suggested_reject'); state.junk = pending;
+  const n = rows.length, pages = Math.max(1, Math.ceil(n / PAGE));
+  state.junkPage = Math.min(state.junkPage, pages - 1);
+  const a = state.junkPage * PAGE, show = rows.slice(a, a + PAGE);
+  $('#main').innerHTML = !n ? '<div class="empty">No junk suggested.</div>' : `
+    ${pending.length ? `<button class="on" style="width:100%;margin-bottom:12px" onclick="confirmAll()">Reject all ${pending.length} suggested junk clips</button>` : ''}
+    <div class="listhead" style="margin-top:0"><span>Clips ${a + 1}–${a + show.length} of ${n}</span><div class="pager">
+      <button ${state.junkPage ? '' : 'disabled'} onclick="state.junkPage--;renderJunk()">‹ Prev</button>
+      <button ${a + PAGE < n ? '' : 'disabled'} onclick="state.junkPage++;renderJunk()">Next ›</button></div></div>
+    <div class="junk">${show.map(r => `<div class="panel" style="${r.bucket === 'rejected' ? 'opacity:.55' : ''}">
+      <div class="title" style="font-size:15px">${esc(r.bucket_reason || 'Rejected')}</div>
+      <div class="meta">${esc(r.name)} · ${esc(r.camera)} · ${r.duration.toFixed(1)} s · ${r.bucket === 'rejected' ? 'rejected' : 'suggested'}</div>
+      <div class="thumbs">${r.thumbs.map(t => `<img loading="lazy" src="${t}" alt="">`).join('')}</div>
+      <div class="two"><button style="color:var(--rej)" onclick="bucket(${r.id},'rejected')">Reject clip</button>
+        <button style="color:var(--keep)" onclick="bucket(${r.id},'candidate_confirmed')">Not junk</button></div></div>`).join('')}</div>`;
 }
 async function bucket(id, b) { await api(`/api/clip/${id}/bucket`, {bucket:b}); await refreshTrips(); renderJunk(); }
 async function confirmAll() { for (const r of state.junk) await api(`/api/clip/${r.id}/bucket`, {bucket:'rejected'}); await refreshTrips(); renderJunk(); }
 
+// ---------------------------------------------------------------- export
 function renderExport() {
-  $('#main').innerHTML = `<div class="card"><div class="meta">
-    <div class="why">Rough cut for DaVinci Resolve</div>
-    <div class="sub">Kept segments in story order on V1, camera audio on A1, captions and ratings as markers. Points at your untouched originals.</div></div>
-    <div class="ctl"><button class="keep" onclick="doExport()">Make rough cut</button><div id="exp" class="sub"></div></div></div>
-    <div class="card"><div class="meta"><div class="why">Final edit</div>
-    <div class="sub">Coming in the next build: music, beat-synced cuts, stabilization and color.</div></div><div class="ctl"></div></div>`;
+  $('#main').innerHTML = `<div class="export">
+    <div class="panel"><div class="title">Rough cut for DaVinci Resolve</div>
+      <div class="meta" style="margin:4px 0 12px">Kept picks in story order, camera audio, your captions and ratings as markers. Points at your untouched originals.</div>
+      <button class="on" onclick="doExport()">Make rough cut</button><div id="exp" class="meta" style="margin-top:10px"></div></div>
+    <div class="panel"><div class="title">Final cut</div>
+      <div class="meta" style="margin-top:4px">Coming in a later version: music, beat-synced cuts, stabilization and color.</div></div></div>`;
 }
 async function doExport() {
   $('#exp').textContent = 'Writing timeline…';
   const r = await api('/api/export', {trip: state.trip});
   $('#exp').innerHTML = r.error ? esc(r.error) :
-    `Saved <code>${esc(r.timeline)}</code> (${r.segments} segments).<br>In Resolve: File → Import → Timeline, choose this .otio file.`
-    + (r.rotated ? `<br>${r.rotated} rotated clip${r.rotated>1?'s are':' is'} marked with a red marker: set Rotation in Resolve's Inspector (Transform).` : '');
+    `Saved <code>${esc(r.timeline)}</code> (${r.segments} picks).<br>In Resolve: File → Import → Timeline, then pick this .otio file.`
+    + (r.rotated ? `<br>${r.rotated} rotated clip${r.rotated > 1 ? 's are' : ' is'} marked in red: set Rotation in Resolve’s Inspector (Transform).` : '');
 }
 
+// ---------------------------------------------------------------- wiring
 document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => {
   document.querySelectorAll('[data-tab]').forEach(x => x.classList.toggle('on', x === b));
   state.tab = b.dataset.tab; render(); });
@@ -458,7 +522,8 @@ document.querySelectorAll('[data-f]').forEach(b => b.onclick = () => {
   document.querySelectorAll('[data-f]').forEach(x => x.classList.toggle('on', x === b));
   state.filter = b.dataset.f; render(); });
 $('#featured').onchange = render;
-$('#trip').onchange = e => { state.trip = e.target.value; render(); };
+$('#trip').onchange = e => { state.trip = e.target.value; state.junkPage = 0; render(); };
+window.addEventListener('resize', () => drawChart());
 loadTrips();
 </script>
 </body>

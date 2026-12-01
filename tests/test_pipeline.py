@@ -98,3 +98,13 @@ def test_older_trips_get_topped_up(drive_footage, tmp_path):
     main(["--home", str(home), "run", "--trip", "Old"])                     # no paths: just top up
     assert con.execute("SELECT COUNT(*) FROM signal_runs WHERE stage='signals' AND detail=?", (analyze.SIGNALS_V,)).fetchone()[0] == 3
     assert con.execute("SELECT profile FROM trips WHERE name='Old'").fetchone()[0] == "roadtrip"   # kept
+
+
+def test_picks_from_one_video_never_overlap(drive_footage, tmp_path):
+    home = tmp_path / "home"
+    main(["--home", str(home), "run", "--trip", "Mixed", "--profile", "pickleball,roadtrip", str(drive_footage)])
+    con = sqlite3.connect(home / "index.db")
+    rows = con.execute("SELECT clip_id, start_s, end_s FROM segments ORDER BY clip_id, start_s").fetchall()
+    assert rows
+    for (c1, a1, b1), (c2, a2, b2) in zip(rows, rows[1:]):
+        assert c1 != c2 or a2 >= b1, rows

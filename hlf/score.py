@@ -265,6 +265,10 @@ def _score_trip(con, home: Path, trip, settings, log=print) -> dict:
                     prev[2] = seg[2]
             else:
                 merged.append(list(seg))
+        for prev, nxt in zip(merged, merged[1:]):   # too long to join: split any overlap down the middle
+            if nxt[0] < prev[1]:
+                mid = round((prev[1] + nxt[0]) / 2, 2)
+                prev[1] = nxt[0] = mid
         scored = []
         for a, b, pk in merged:
             core = S[int(a):max(int(a) + 1, int(np.ceil(b)))]

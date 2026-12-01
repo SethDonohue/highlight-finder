@@ -238,6 +238,12 @@ def make_handler(app: App):
                         b = round(min(parent["clip_duration"], float(data["end_s"])), 2)
                         if b - a < 0.5:
                             return self._json({"error": "a part needs at least half a second"}, 400)
+                        hits = con.execute("SELECT start_s, end_s FROM segments WHERE clip_id=? AND status!='rejected' "
+                                           "AND start_s < ? AND end_s > ? ORDER BY start_s",
+                                           (parent["clip_id"], b, a)).fetchall()
+                        if hits and not data.get("force"):
+                            return self._json({"overlap": [[h["start_s"], h["end_s"]] for h in hits],
+                                               "error": "overlaps another pick"}, 409)
                         cur = con.execute(
                             "INSERT INTO segments(clip_id, start_s, end_s, score, why, featured, status, created_at)"
                             " VALUES (?,?,?,?,?,0,'kept',?)",
