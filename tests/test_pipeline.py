@@ -93,8 +93,8 @@ def test_older_trips_get_topped_up(drive_footage, tmp_path):
     con = sqlite3.connect(home / "index.db")
     con.execute("UPDATE signal_runs SET detail=NULL WHERE stage='signals'")   # as if read by v0.2
     con.commit()
-    from hlf import guide
+    from hlf import analyze, guide
     assert guide.needs_work(guide.trip_stats(guide.db.connect(home), 1))
     main(["--home", str(home), "run", "--trip", "Old"])                     # no paths: just top up
-    assert con.execute("SELECT COUNT(*) FROM signal_runs WHERE stage='signals' AND detail='v2'").fetchone()[0] == 3
+    assert con.execute("SELECT COUNT(*) FROM signal_runs WHERE stage='signals' AND detail=?", (analyze.SIGNALS_V,)).fetchone()[0] == 3
     assert con.execute("SELECT profile FROM trips WHERE name='Old'").fetchone()[0] == "roadtrip"   # kept

@@ -165,7 +165,8 @@ def telemetry_series(packets_by_offset, n_seconds: int, low_g: float = 0.35, min
                 gps_t.append(t); gps_v.append(np.column_stack([speed, v[:, 2], lat, lon]))
                 break
     res = {k: np.full(n_seconds, np.nan) for k in
-           ("accel_dev", "accel_mean", "gyro", "speed", "altitude", "airtime", "rough", "turn")}
+           ("accel_dev", "accel_mean", "gyro", "speed", "altitude", "airtime", "rough", "turn",
+            "grav0", "grav1", "grav2")}
     if acc_t:
         t = np.concatenate(acc_t)
         mag = np.linalg.norm(np.vstack(acc_v), axis=1) / G
@@ -177,6 +178,10 @@ def telemetry_series(packets_by_offset, n_seconds: int, low_g: float = 0.35, min
                 res["accel_mean"][s] = m.mean()
         res["airtime"] = _airtime(t, mag, n_seconds, low_g, min_air_s)
         res["rough"] = rough_series(t, mag, n_seconds)
+        av = np.vstack(acc_v)
+        sec_a = np.clip(t.astype(int), 0, n_seconds - 1)
+        for axis in range(min(3, av.shape[1])):   # which way gravity pulls, in the camera's own axes
+            res[f"grav{axis}"] = _bin_mean(sec_a, av[:, axis], n_seconds)
     if gyr_t:
         t = np.concatenate(gyr_t)
         w = np.linalg.norm(np.vstack(gyr_v), axis=1)

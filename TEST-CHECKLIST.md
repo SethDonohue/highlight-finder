@@ -1,4 +1,4 @@
-# Mac test checklist (v0.3.0)
+# Mac test checklist (v0.3.1)
 
 **Install (one line)**
 - [ ] Paste in Terminal: `curl -fsSL https://raw.githubusercontent.com/SethDonohue/highlight-finder/main/install.sh | bash`
@@ -12,6 +12,16 @@
 - [ ] Try Enter on the folder question (says it's required), `?` (more help) and `b` (goes back)
 - [ ] Trip name default makes sense (not "DCIM" or "100GOPRO"); activity accepts a number or a name
 - [ ] The summary shows free space and a `hlf run ...` command; Enter starts it
+
+**Review player (new in v0.3.1)**
+- [ ] 🔇/🔊 turns sound on for every card and stays on after a refresh
+- [ ] Speed button cycles 1x, 1.5x, 2x, 0.5x for all cards; < and > keys too
+- [ ] ⟲ restarts the highlight; −5/+5 move; Whole clip plays past the highlight, Loop goes back to looping it
+- [ ] Tap the chart: the video jumps there. Drag a white handle: start or end changes and is saved (refresh to check)
+- [ ] Tap legend items: each explains its line; GoPro lines only appear on GoPro clips
+- [ ] "+ Keep another part": play or tap to a second moment, Set start, Set end, Save. It shows under the pick, in Kept, and in the rough cut; ✕ deletes it
+- [ ] An upside-down GoPro clip shows upright with "Turned 180° automatically" and Undo; ⟳ rotates any clip; the choice sticks after a refresh
+- [ ] Rough cut: rotated clips have a red marker in Resolve saying how to rotate them
 
 **Activities (new in v0.3.0)**
 - [ ] The Activity question is a checklist: Space ticks/unticks, Enter finishes; it won't finish with nothing ticked

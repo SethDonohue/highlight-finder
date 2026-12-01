@@ -23,8 +23,8 @@ from .media import IS_MAC
 
 
 # Bump when a stage starts producing new fields; older results are topped up on the next run.
-TELEMETRY_V = "v2"   # + rough terrain, GPS turns
-SIGNALS_V = "v2"     # + scenery (color, contrast, open view), new scenery, steadiness
+TELEMETRY_V = "v3"   # v2: rough terrain, GPS turns; v3: gravity direction (upside-down check)
+SIGNALS_V = "v3"     # v2: scenery, new scenery, steadiness; v3: open view at the bottom (upside-down check)
 
 
 def is_current(con, clip_id: int, stage: str) -> bool:
@@ -154,20 +154,24 @@ def _laplacian_var(img: np.ndarray) -> float:
     return float(lap.var())
 
 
-def _scenery(rgb: np.ndarray) -> tuple[float, float, float]:
-    """Colorfulness (Hasler-Suesstrunk), contrast (luma spread 0..1) and open view
-    (share of the top third that is bright and smooth, like sky) for one frame."""
+def _open_view(y: np.ndarray, contrast: float) -> float:
+    """Share of this band that is bright and smooth, like sky. A flat gray wall doesn't count."""
+    grad = np.abs(np.diff(y, axis=0))[:, :-1] + np.abs(np.diff(y, axis=1))[:-1, :]
+    return float(((grad < 6) & (y[:-1, :-1] > 110)).mean()) * min(1.0, contrast / 0.25)
+
+
+def _scenery(rgb: np.ndarray) -> tuple[float, float, float, float]:
+    """Colorfulness (Hasler-Suesstrunk), contrast (luma spread 0..1), open view at the top
+    (sky, horizon) and the same at the bottom (sky at the bottom = probably upside down)."""
     r, g, b = rgb[..., 0], rgb[..., 1], rgb[..., 2]
     rg, yb = r - g, 0.5 * (r + g) - b
     colorful = float(np.hypot(rg.std(), yb.std()) + 0.3 * np.hypot(rg.mean(), yb.mean()))
     y = 0.299 * r + 0.587 * g + 0.114 * b
     lo, hi = np.percentile(y, [5, 95])
     top = y[: max(2, int(y.shape[0] * 0.35))]
-    grad = np.abs(np.diff(top, axis=0))[:, :-1] + np.abs(np.diff(top, axis=1))[:-1, :]
     contrast = float((hi - lo) / 255.0)
-    open_ = float(((grad < 6) & (top[:-1, :-1] > 110)).mean())
-    open_ *= min(1.0, contrast / 0.25)   # a flat gray wall or ceiling isn't an open view
-    return colorful, contrast, open_
+    band = max(2, int(y.shape[0] * 0.35))
+    return colorful, contrast, _open_view(top, contrast), _open_view(y[-band:][::-1], contrast)
 
 
 def _novelty(thumbs: np.ndarray, near: int = 8, far: int = 60) -> np.ndarray:
@@ -209,7 +213,7 @@ def run_signals(con, home: Path, clip, settings) -> None:
                 shake[s] = float(np.abs(np.diff(w)).mean() / (w.mean() + 2.0))
     sig["brightness"], sig["motion"], sig["shake"] = bright, motion, shake
 
-    sharp, colorful, contrast, open_ = (np.full(n, np.nan) for _ in range(4))
+    sharp, colorful, contrast, open_, open_bottom = (np.full(n, np.nan) for _ in range(5))
     jpgs = sorted(d["frames_clip"].glob("*.jpg"))
     thumbs = []
     for k, j in enumerate(jpgs[:n]):
@@ -217,13 +221,13 @@ def run_signals(con, home: Path, clip, settings) -> None:
             sharp[k] = math.log1p(_laplacian_var(np.asarray(im.convert("L"), dtype=np.float32)))
             rgb = im.convert("RGB")
             small = np.asarray(rgb.resize((96, 54)), dtype=np.float32)
-            colorful[k], contrast[k], open_[k] = _scenery(small)
+            colorful[k], contrast[k], open_[k], open_bottom[k] = _scenery(small)
             thumbs.append(np.asarray(rgb.resize((16, 9)), dtype=np.float32) / 255.0)
     novelty = np.full(n, np.nan)
     if thumbs:
         novelty[: len(thumbs)] = _novelty(np.stack(thumbs))
-    sig["sharpness"], sig["colorful"], sig["contrast"], sig["open"], sig["novelty"] = \
-        sharp, colorful, contrast, open_, novelty
+    sig["sharpness"], sig["colorful"], sig["contrast"], sig["open"], sig["open_bottom"], sig["novelty"] = \
+        sharp, colorful, contrast, open_, open_bottom, novelty
 
     loud = np.full(n, np.nan)
     peak = np.full(n, np.nan)

@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.3.1 (2026-11-30)
+- Review player: play/pause, restart (back to the start of the highlight), back/forward 5 s, speed (0.5x, 1x, 1.5x, 2x; remembered), sound on/off (remembered), and a Loop / Whole clip switch to look around a pick. Keys: Space, R, arrow keys, < >, M, L.
+- Chart: a legend (tap an item to see what it means), a white Highlight score line with a dashed line where picks start, and a Scenery line. GoPro lines only show for GoPro clips. Tap the chart to jump there; drag the white handles to change start and end.
+- Keep another part of the same video: "+ Keep another part" sets a start and end at the playhead; it's saved as a kept pick, shown under the original, goes into the rough cut, and can be deleted.
+- Upside-down clips: detected from GoPro gravity (learned per trip from clips where the sky is clearly at the top) and from sky at the bottom of the frame; rotation the camera already wrote into the file is respected. Turned automatically in review, with Undo; the rotate button turns any clip 90 degrees at a time (your choice wins). Rough cut: rotated clips get a red marker saying how to rotate them in Resolve; lossless clips carry the rotation.
+- Database: three new columns on clips, added automatically to existing indexes.
+
 ## v0.3.0 (2026-11-30)
 - Several activities per trip, and your own: the Activity question is a checklist (Space ticks) with "+ Add your own...", which starts from the activity it's most like. Commands: `--profile roadtrip,offroad`, `hlf activities`, `hlf add-activity NAME --like roadtrip --reason ...`.
 - Each clip is judged by the activity that fits it best, against that activity's own bar, so a scenic drive isn't crowded out by action clips (or the other way round). Picks say what they were judged as, e.g. "roadtrip: colorful, open scenery · new scenery".

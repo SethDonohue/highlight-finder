@@ -16,7 +16,8 @@ from . import db
 
 def kept_segments(con, trip_id: int):
     return con.execute(
-        "SELECT s.*, c.name AS clip_name, c.creation_time, c.camera FROM segments s "
+        "SELECT s.*, c.name AS clip_name, c.creation_time, c.camera, c.rotation_auto, c.rotation_user "
+        "FROM segments s "
         "JOIN clips c ON c.id = s.clip_id WHERE c.trip_id=? AND s.status='kept' "
         "ORDER BY c.creation_time, c.name, s.start_s", (trip_id,)).fetchall()
 
@@ -50,8 +51,11 @@ def rough_cut(con, trip, out_dir: Path) -> dict:
     a1 = otio.schema.Track(name="A1 camera audio", kind=otio.schema.TrackKind.Audio)
     tl.tracks.extend([v1, a1])
     manifest = []
+    rotated = 0
     for seg in segs:
         tags = json.loads(seg["tags"] or "[]")
+        rot = db.rotation(seg)
+        rotated += bool(rot)
         for f, a, b in _pieces(con, seg):
             rate = f["fps"] or 30.0
             ref = otio.schema.ExternalReference(
@@ -67,22 +71,25 @@ def rough_cut(con, trip, out_dir: Path) -> dict:
                     track.append(otio.schema.Gap(source_range=otio.opentime.TimeRange(
                         duration=rng.duration)))
                     continue
-                clip = otio.schema.Clip(name=Path(f["path"]).name, media_reference=ref, source_range=rng)
+                clip = otio.schema.Clip(name=Path(f["path"]).name + (f" [rotate {rot}]" if rot else ""),
+                                        media_reference=ref, source_range=rng)
                 if track is v1:
                     comment = " | ".join(x for x in [
+                        (f"ROTATE {rot}° clockwise (Inspector > Transform > Rotation)" if rot else ""),
                         seg["why"], f"rating {seg['rating']}" if seg["rating"] else "",
                         ", ".join(tags), seg["note"] or "", seg["claude_note"] or ""] if x)
                     clip.markers.append(otio.schema.Marker(
                         name=label[:80], marked_range=otio.opentime.TimeRange(
                             rng.start_time, otio.opentime.RationalTime(1, rate)),
-                        color=otio.schema.MarkerColor.GREEN if (seg["rating"] or 0) >= 4
+                        color=otio.schema.MarkerColor.RED if rot else
+                        otio.schema.MarkerColor.GREEN if (seg["rating"] or 0) >= 4
                         else otio.schema.MarkerColor.BLUE,
                         metadata={"comment": comment}))
                 track.append(clip)
             manifest.append({"segment": seg["id"], "file": f["path"], "in_s": round(a, 3),
                              "out_s": round(b, 3), "score": seg["score"], "why": seg["why"],
                              "caption": seg["caption"], "rating": seg["rating"], "tags": tags,
-                             "note": seg["note"]})
+                             "note": seg["note"], "rotation": rot})
     stem = trip["name"].replace(" ", "_")
     otio_path = out_dir / f"{stem}_rough_cut.otio"
     otio.adapters.write_to_file(tl, str(otio_path))
@@ -104,7 +111,7 @@ def rough_cut(con, trip, out_dir: Path) -> dict:
                 w = csv.writer(fh)
                 w.writerow(rows[0])
                 w.writerows(keep)
-    return {"timeline": str(otio_path), "segments": len(segs), "pieces": len(manifest)}
+    return {"timeline": str(otio_path), "segments": len(segs), "pieces": len(manifest), "rotated": rotated}
 
 
 def _home_of(con) -> Path:
@@ -118,9 +125,12 @@ def lossless_clips(con, trip, out_dir: Path, log=print) -> int:
     out_dir.mkdir(parents=True, exist_ok=True)
     n = 0
     for seg in segs:
+        rot = db.rotation(seg)
+        # rotation is stored as a display flag (no re-encode); players and Resolve show it upright
+        flag = ["-display_rotation", str(-rot)] if rot else []
         for k, (f, a, b) in enumerate(_pieces(con, seg)):
             out = out_dir / f"{seg['id']:04d}_{k}_{Path(f['path']).stem}.mp4"
-            r = subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-y", "-ss", f"{a:.3f}", "-i", f["path"],
+            r = subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-y", "-ss", f"{a:.3f}", *flag, "-i", f["path"],
                                 "-t", f"{b - a:.3f}", "-map", "0:v:0", "-map", "0:a?", "-c", "copy",
                                 str(out)], capture_output=True)
             if r.returncode == 0:

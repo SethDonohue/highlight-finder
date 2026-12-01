@@ -4,7 +4,7 @@ Finds the best moments in GoPro and phone trip footage, flags junk, and hands yo
 
 ## Status
 
-**v0.3.0**: several activities per trip (plus your own), each clip judged by the one that fits it best, and scenery-aware picks for drives and hikes. Guided mode with arrow-key menus (just type `hlf`) and a one-line installer, on top of v0.1.0's ingest, GoPro telemetry, junk triage, highlight proposals, review UI (Mac and phone) and DaVinci Resolve rough cut. Next: AI signals (search, sound events, transcripts), then the rendered final cut. See `CHANGELOG.md` and `TEST-CHECKLIST.md`.
+**v0.3.1**: a better review player (speed, restart, sound, whole clip, drag handles, extra parts) and upside-down detection. v0.3.0 added several activities per trip (plus your own), each clip judged by the one that fits it best, and scenery-aware picks for drives and hikes. Guided mode with arrow-key menus (just type `hlf`) and a one-line installer, on top of v0.1.0's ingest, GoPro telemetry, junk triage, highlight proposals, review UI (Mac and phone) and DaVinci Resolve rough cut. Next: AI signals (search, sound events, transcripts), then the rendered final cut. See `CHANGELOG.md` and `TEST-CHECKLIST.md`.
 
 ## Install on the Mac (one line, about 10 minutes)
 

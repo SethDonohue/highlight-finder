@@ -14,7 +14,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import config, db
+from . import config, db, orient
 
 
 def _load_signals(home: Path, clip_id: int) -> dict | None:
@@ -79,13 +79,26 @@ def _score_trip(con, home: Path, trip, settings, log=print) -> dict:
     ready = [c for c in clips if sigs[c["id"]] is not None]
     if not ready:
         return {"scored": 0, "segments": 0}
+    flipped = orient.detect(con, ready, sigs)
+    clips = con.execute("SELECT * FROM clips WHERE trip_id=?", (trip["id"],)).fetchall()
+    ready = [c for c in clips if sigs[c["id"]] is not None]
+    for c in ready:  # "open view" means sky at the top of the picture as it should be shown
+        sg_ = sigs[c["id"]]
+        rot = db.rotation(c)
+        if "open" in sg_:
+            if rot == 180 and "open_bottom" in sg_:
+                sg_["open_eff"] = sg_["open_bottom"]
+            elif rot in (90, 270):
+                sg_["open_eff"] = np.full(len(sg_["open"]), np.nan)
+            else:
+                sg_["open_eff"] = sg_["open"]
 
     def col(name):
         return [sigs[c["id"]].get(name) for c in ready]
 
     rk = {name: Ranker(col(name)) for name in
           ("motion", "sharpness", "audio_peak", "tel_accel_dev", "tel_gyro", "tel_speed",
-           "colorful", "contrast", "open", "novelty", "shake", "tel_rough", "tel_turn", "tel_altitude")}
+           "colorful", "contrast", "open_eff", "novelty", "shake", "tel_rough", "tel_turn", "tel_altitude")}
     tr, dd, sg, bn = settings["triage"], settings["dead"], settings["segments"], settings["bonus"]
     acts = [a for a in config.activities(trip["profile"]) if a in settings["profiles"]] or ["mtb"]
     alt_vals = rk["tel_altitude"].sorted
@@ -107,7 +120,7 @@ def _score_trip(con, home: Path, trip, settings, log=print) -> dict:
         p["look"] = np.nan_to_num(p["sharp"]) * exposure_ok
         if "colorful" in s:  # older signals (before v0.3.0) don't have these until topped up
             sc = np.nanmean(np.vstack([rk["colorful"](s["colorful"]), rk["contrast"](s["contrast"]),
-                                       rk["open"](s["open"])]), axis=0)
+                                       rk["open_eff"](s["open_eff"])]), axis=0)
             p["scenery"] = np.nan_to_num(sc) * exposure_ok
             p["novelty"] = np.nan_to_num(rk["novelty"](s["novelty"]), nan=0.5)
             p["steady"] = 1.0 - np.nan_to_num(rk["shake"](s["shake"]), nan=0.5)
@@ -217,6 +230,8 @@ def _score_trip(con, home: Path, trip, settings, log=print) -> dict:
         judged[best] = judged.get(best, 0) + 1
         S, contrib = by_act[best]
         _, hi_t, lo_t = bars[best]
+        (home / "scores").mkdir(parents=True, exist_ok=True)   # for the review chart's score line
+        np.savez_compressed(home / "scores" / f"{cid}.npz", score=S, bar=hi_t, activity=best)
         n = len(S)
         taken = np.zeros(n, bool)
         segs = []
@@ -280,7 +295,7 @@ def _score_trip(con, home: Path, trip, settings, log=print) -> dict:
                          int(rank < sg["featured_per_day"]), now))
             count += 1
     con.commit()
-    return {"scored": len(ready), "segments": count, "judged": judged,
+    return {"scored": len(ready), "segments": count, "judged": judged, "upside_down": len(flipped),
             "suggested_reject": sum(1 for c in con.execute(
                 "SELECT 1 FROM clips WHERE trip_id=? AND bucket='suggested_reject'", (trip["id"],)))}
 

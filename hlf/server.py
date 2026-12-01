@@ -6,6 +6,7 @@ same Wi-Fi review too; it then requires the one-time link it prints.
 from __future__ import annotations
 
 import json
+import time
 import mimetypes
 import re
 import secrets
@@ -42,6 +43,11 @@ class App:
 
     def con(self):
         return db.connect(self.home)
+
+
+SEG_COLS = ("s.*, c.name clip_name, c.camera, c.duration clip_duration, c.creation_time, c.has_audio, "
+            "c.rotation_auto, c.rotation_user, c.rotation_why")
+USER_PART = "Added by you"
 
 
 def make_handler(app: App):
@@ -152,7 +158,7 @@ def make_handler(app: App):
                 if p == "/api/segments":
                     trip = db.get_trip(con, q["trip"][0])
                     status = q.get("status", ["all"])[0]
-                    sql = ("SELECT s.*, c.name clip_name, c.camera, c.duration clip_duration, c.creation_time "
+                    sql = (f"SELECT {SEG_COLS} "
                            "FROM segments s JOIN clips c ON c.id=s.clip_id WHERE c.trip_id=? "
                            "AND c.bucket NOT IN ('rejected','suggested_reject')")
                     args = [trip["id"]]
@@ -176,17 +182,13 @@ def make_handler(app: App):
                     return self._json(out)
                 m = re.match(r"^/api/clip/(\d+)/lanes$", p)
                 if m:
-                    f = app.home / "signals" / f"{m.group(1)}.npz"
-                    if not f.exists():
-                        return self._json({})
-                    z = np.load(f)
-                    lanes = {}
-                    for k in ("tel_accel_dev", "tel_speed", "motion", "audio_peak", "sharpness"):
-                        if k in z.files:
-                            a = np.nan_to_num(z[k].astype(float))
-                            mx = float(np.max(np.abs(a))) or 1.0
-                            lanes[k] = [round(float(x) / mx, 3) for x in a]
-                    return self._json(lanes)
+                    return self._json(lanes(app.home, int(m.group(1))))
+                m = re.match(r"^/api/clip/(\d+)/parts$", p)
+                if m:
+                    rows = con.execute(f"SELECT {SEG_COLS} FROM segments s JOIN clips c ON c.id=s.clip_id "
+                                       "WHERE s.clip_id=? AND s.why LIKE ? ORDER BY s.start_s",
+                                       (int(m.group(1)), USER_PART + "%")).fetchall()
+                    return self._json([dict(r) for r in rows])
                 return self._json({"error": "not found"}, 404)
             finally:
                 con.close()
@@ -227,6 +229,49 @@ def make_handler(app: App):
                                 **upd, "before": {k: seg[k] for k in ("status", "start_s", "end_s", "rating")}})
                             con.commit()
                         return self._json(dict(con.execute("SELECT * FROM segments WHERE id=?", (sid,)).fetchone()))
+                    if u.path == "/api/segment/add":
+                        parent = con.execute(f"SELECT {SEG_COLS} FROM segments s JOIN clips c ON c.id=s.clip_id "
+                                             "WHERE s.id=?", (int(data["parent_id"]),)).fetchone()
+                        if not parent:
+                            return self._json({"error": "no such segment"}, 404)
+                        a = round(max(0.0, float(data["start_s"])), 2)
+                        b = round(min(parent["clip_duration"], float(data["end_s"])), 2)
+                        if b - a < 0.5:
+                            return self._json({"error": "a part needs at least half a second"}, 400)
+                        cur = con.execute(
+                            "INSERT INTO segments(clip_id, start_s, end_s, score, why, featured, status, created_at)"
+                            " VALUES (?,?,?,?,?,0,'kept',?)",
+                            (parent["clip_id"], a, b, parent["score"], f"{USER_PART} (from {parent['clip_name']})",
+                             time.time()))
+                        db.log_decision(con, "segment_add", segment_id=cur.lastrowid, clip_id=parent["clip_id"],
+                                        payload={"start_s": a, "end_s": b, "parent": parent["id"]})
+                        con.commit()
+                        return self._json(dict(con.execute(
+                            f"SELECT {SEG_COLS} FROM segments s JOIN clips c ON c.id=s.clip_id WHERE s.id=?",
+                            (cur.lastrowid,)).fetchone()))
+                    m = re.match(r"^/api/segment/(\d+)/delete$", u.path)
+                    if m:
+                        seg = con.execute("SELECT * FROM segments WHERE id=?", (int(m.group(1)),)).fetchone()
+                        if not seg or not (seg["why"] or "").startswith(USER_PART):
+                            return self._json({"error": "only parts you added can be deleted"}, 400)
+                        con.execute("DELETE FROM segments WHERE id=?", (seg["id"],))
+                        db.log_decision(con, "segment_delete", segment_id=seg["id"], clip_id=seg["clip_id"],
+                                        payload={"start_s": seg["start_s"], "end_s": seg["end_s"]})
+                        con.commit()
+                        return self._json({"ok": True})
+                    m = re.match(r"^/api/clip/(\d+)/rotation$", u.path)
+                    if m:
+                        cid = int(m.group(1))
+                        rot = data.get("rotation")
+                        if rot is not None and int(rot) % 90:
+                            return self._json({"error": "rotation must be 0, 90, 180 or 270"}, 400)
+                        rot = None if rot is None else int(rot) % 360
+                        con.execute("UPDATE clips SET rotation_user=? WHERE id=?", (rot, cid))
+                        db.log_decision(con, "clip_rotation", clip_id=cid, payload={"rotation": rot})
+                        con.commit()
+                        return self._json(dict(con.execute(
+                            "SELECT id, rotation_auto, rotation_user, rotation_why FROM clips WHERE id=?",
+                            (cid,)).fetchone()))
                     m = re.match(r"^/api/clip/(\d+)/bucket$", u.path)
                     if m:
                         cid = int(m.group(1))
@@ -248,6 +293,47 @@ def make_handler(app: App):
                 con.close()
 
     return H
+
+
+LANE_KEYS = ("tel_accel_dev", "tel_speed", "motion", "audio_peak", "sharpness")
+
+
+def lanes(home: Path, cid: int) -> dict:
+    """Lines for the review chart, each scaled 0..1 for this clip. Lines with no data are left out
+    (phones have no GoPro sensors). `score` is what the pick was judged on; `bar` is where a pick starts."""
+    f = home / "signals" / f"{cid}.npz"
+    if not f.exists():
+        return {"lanes": {}}
+    z = np.load(f)
+    out = {}
+
+    def norm(a):
+        a = np.asarray(a, dtype=float)
+        if not np.isfinite(a).any():
+            return None
+        a = np.nan_to_num(a)
+        mx = float(np.max(np.abs(a))) or 1.0
+        return [round(float(x) / mx, 3) for x in a]
+
+    for k in LANE_KEYS:
+        if k in z.files and (v := norm(z[k])) is not None:
+            out[k] = v
+    if all(k in z.files for k in ("colorful", "contrast", "open")):
+        parts = []
+        for k in ("colorful", "contrast", "open"):
+            a = np.nan_to_num(z[k].astype(float))
+            parts.append(a / (float(a.max()) or 1.0))
+        out["scenery"] = [round(float(x), 3) for x in np.mean(parts, axis=0)]
+    res = {"lanes": out}
+    sf = home / "scores" / f"{cid}.npz"
+    if sf.exists():
+        sc = np.load(sf)
+        S = np.nan_to_num(sc["score"].astype(float))
+        top = max(float(S.max()), float(sc["bar"]) * 1.25) or 1.0
+        out["score"] = [round(float(x) / top, 3) for x in S]
+        res["bar"] = round(float(sc["bar"]) / top, 3)
+        res["activity"] = str(sc["activity"])
+    return res
 
 
 def serve(home: Path, port: int = 8765, lan: bool = False) -> None:

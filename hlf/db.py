@@ -33,7 +33,10 @@ CREATE TABLE IF NOT EXISTS clips (
   bucket TEXT DEFAULT 'pending',      -- pending|candidate|suggested_reject|rejected
   bucket_reason TEXT,
   dead_spans TEXT DEFAULT '[]',       -- JSON [[start,end],...]
-  hilights TEXT DEFAULT '[]'          -- JSON [seconds,...]
+  hilights TEXT DEFAULT '[]',         -- JSON [seconds,...]
+  rotation_auto INTEGER DEFAULT 0,    -- degrees clockwise to show it upright (detected)
+  rotation_user INTEGER,              -- the owner's choice; wins over auto when set
+  rotation_why TEXT
 );
 CREATE TABLE IF NOT EXISTS clip_files (
   clip_id INTEGER NOT NULL REFERENCES clips(id),
@@ -78,7 +81,30 @@ def connect(home: Path) -> sqlite3.Connection:
     con.execute("PRAGMA journal_mode=WAL")
     con.execute("PRAGMA foreign_keys=ON")
     con.executescript(SCHEMA)
+    _migrate(con)
     return con
+
+
+# Columns added after a release: (table, column, definition). Additive only; existing data is kept.
+ADDED_COLUMNS = [
+    ("clips", "rotation_auto", "INTEGER DEFAULT 0"),
+    ("clips", "rotation_user", "INTEGER"),
+    ("clips", "rotation_why", "TEXT"),
+]
+
+
+def _migrate(con) -> None:
+    for table, col, defn in ADDED_COLUMNS:
+        have = {r[1] for r in con.execute(f"PRAGMA table_info({table})")}
+        if col not in have:
+            con.execute(f"ALTER TABLE {table} ADD COLUMN {col} {defn}")
+    con.commit()
+
+
+def rotation(clip) -> int:
+    """Degrees clockwise to show the clip upright: the owner's choice, else what was detected."""
+    u = clip["rotation_user"]
+    return int(u if u is not None else (clip["rotation_auto"] or 0)) % 360
 
 
 def get_trip(con, name: str, create_profile: str | None = None):

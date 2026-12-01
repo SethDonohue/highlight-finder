@@ -23,12 +23,25 @@
   .card.focus { border-color:var(--acc); }
   .card.kept { box-shadow:inset 4px 0 0 var(--keep); }
   .card.rejected { box-shadow:inset 4px 0 0 var(--rej); opacity:.6; }
-  video { width:100%; display:block; background:#000; aspect-ratio:16/9; }
+  .vwrap { width:100%; aspect-ratio:16/9; background:#000; overflow:hidden; position:relative; }
+  video { width:100%; height:100%; display:block; background:#000; transition:transform .2s; }
+  .player { display:flex; gap:6px; align-items:center; flex-wrap:wrap; padding:8px 12px 0; }
+  .player button { padding:8px 10px; min-width:44px; min-height:40px; }
+  .player .time { color:var(--quiet); font-size:13px; margin-left:auto; font-variant-numeric:tabular-nums; }
+  .rotnote { font-size:13px; color:var(--warn); margin-top:4px; }
+  .rotnote button, .parts button { padding:3px 8px; font-size:13px; }
+  .legend { display:flex; flex-wrap:wrap; gap:4px 10px; margin-top:6px; font-size:12px; color:var(--quiet); }
+  .legend span { cursor:pointer; white-space:nowrap; }
+  .legend i { display:inline-block; width:12px; height:3px; vertical-align:middle; margin-right:4px; border-radius:2px; }
+  .legend-info { font-size:12px; color:var(--ink); margin-top:4px; }
+  .parts { margin-top:8px; font-size:13px; display:grid; gap:6px; }
+  .parts .row { gap:6px; }
+  .adding { border:1px dashed var(--warn); border-radius:8px; padding:6px; }
   .meta { padding:10px 12px 0; }
   .why { font-weight:600; }
   .sub { color:var(--quiet); font-size:13px; }
   .claude { margin-top:6px; font-size:13px; color:#c9d1ff; }
-  canvas { width:100%; height:44px; display:block; margin-top:8px; }
+  canvas { width:100%; height:64px; display:block; margin-top:8px; touch-action:none; cursor:pointer; }
   .ctl { padding:10px 12px 12px; display:grid; gap:8px; }
   .big { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
   .big button { padding:12px; font-weight:600; }
@@ -65,10 +78,14 @@
   <div class="stats" id="stats"></div>
 </header>
 <main id="main"></main>
-<div class="hint">Keys: K keep · X reject · [ ] move start · { } move end · 1–5 rate · Space next</div>
+<div class="hint">Keys: Space play/pause · R restart · ← → 5 s · &lt; &gt; speed · M sound · L loop/whole clip · K keep · X reject · [ ] move start · { } move end · 1–5 rate · ↓ ↑ next/previous<br>Chart: tap to jump there · drag the white handles to change start and end</div>
 <script>
 const $ = s => document.querySelector(s);
-const state = { trip:null, tab:'hl', filter:'proposed', items:[], focus:0, lanes:{} };
+const state = { trip:null, tab:'hl', filter:'proposed', items:[], focus:0, lanes:{}, sound:false,
+                whole:{}, adding:{}, parts:{}, legendInfo:{} };
+state.speed = 1;
+try { state.sound = localStorage.getItem('hlf-sound') === '1'; state.speed = +localStorage.getItem('hlf-speed') || 1; } catch (e) {}
+const SPEEDS = [0.5, 1, 1.5, 2];
 const api = (p, body) => fetch(p, body ? {method:'POST', headers:{'Content-Type':'application/json'},
   body:JSON.stringify(body)} : {}).then(r => r.json());
 const fmt = s => { s = Math.max(0, s); const m = Math.floor(s/60); return m + ':' + String((s%60).toFixed(1)).padStart(4,'0'); };
@@ -83,7 +100,7 @@ async function loadTrips() {
 function esc(s){ return String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
 function stats() {
   const t = (state.trips||[]).find(t => t.name === state.trip); if (!t) return;
-  $('#stats').textContent = `${t.clips} clips · ${(t.seconds/3600).toFixed(1)} h · ${t.segments} proposals · ${t.kept} kept · ${t.junk} suggested junk`;
+  $('#stats').textContent = `${t.clips} clips · ${t.seconds >= 3600 ? (t.seconds/3600).toFixed(1) + ' h' : Math.round(t.seconds/60) + ' min'} · ${t.segments} proposals · ${t.kept} kept · ${t.junk} suggested junk`;
 }
 async function refreshTrips(){ state.trips = await api('/api/trips'); stats(); }
 
@@ -108,13 +125,27 @@ async function renderHighlights() {
 function card(s, i) {
   const tags = JSON.parse(s.tags || '[]').join(', ');
   return `<div class="card ${s.status}" id="c${i}" data-i="${i}">
-    <video preload="metadata" playsinline muted data-src="/media/proxy/${s.clip_id}.mp4" data-i="${i}"></video>
+    <div class="vwrap"><video preload="metadata" playsinline ${state.sound && s.has_audio ? '' : 'muted'} data-src="/media/proxy/${s.clip_id}.mp4" data-i="${i}"></video></div>
+    <div class="player">
+      <button class="pp" onclick="playPause(${i})" title="Play/pause (Space)">▶</button>
+      <button onclick="restart(${i})" title="Restart the highlight (R)">⟲</button>
+      <button onclick="jump(${i},-5)" title="Back 5 s (←)">−5</button>
+      <button onclick="jump(${i},5)" title="Forward 5 s (→)">+5</button>
+      <button class="snd" onclick="toggleSound(${i})" ${s.has_audio ? '' : 'disabled'} title="Sound (M)">${!s.has_audio ? 'no sound' : state.sound ? '🔊' : '🔇'}</button>
+      <button class="spd" onclick="cycleSpeed(1)" title="Playback speed (< >)">${state.speed}×</button>
+      <button class="mode" onclick="toggleWhole(${i})" title="Loop the highlight or play the whole clip (L)">Loop</button>
+      <button onclick="rotate(${i})" title="Rotate 90°">⟳</button>
+      <span class="time"></span>
+    </div>
     <div class="meta">
       <div class="why">${esc(s.caption || s.why || 'Moment')}</div>
       <div class="sub">${esc(s.clip_name)} · ${s.camera} · <span class="range">${fmt(s.start_s)}–${fmt(s.end_s)}</span> · score ${(s.score||0).toFixed(2)}</div>
       ${s.caption && s.why ? `<div class="sub">${esc(s.why)}</div>` : ''}
       ${s.claude_note ? `<div class="claude">Claude: ${esc(s.claude_note)}</div>` : ''}
+      <div class="rotnote"></div>
       <canvas data-clip="${s.clip_id}" data-i="${i}"></canvas>
+      <div class="legend"></div><div class="legend-info"></div>
+      <div class="parts"></div>
     </div>
     <div class="ctl">
       <div class="big">
@@ -136,50 +167,209 @@ function card(s, i) {
   </div>`;
 }
 
+const vid = i => document.querySelector(`video[data-i="${i}"]`);
+function play(v) {  // with sound if allowed; browsers may refuse sound until you've tapped the page
+  v.play().catch(() => { if (!v.muted) { v.muted = true; v.play().catch(()=>{}); updateSoundButtons(); } });
+}
 function observe() {
   const io = new IntersectionObserver(es => es.forEach(e => {
     const v = e.target;
     if (e.isIntersecting) {
       if (!v.getAttribute('src')) { v.src = v.dataset.src; v.load(); }
       const s = state.items[+v.dataset.i];
-      const seek = () => { v.currentTime = s.start_s; v.play().catch(()=>{}); };
+      const seek = () => { if (!state.whole[+v.dataset.i]) v.currentTime = s.start_s; applyRotation(+v.dataset.i); play(v); };
       if (v.readyState >= 1) seek(); else v.addEventListener('loadedmetadata', seek, {once:true});
     } else { v.pause(); }
   }), {threshold:0.6});
   document.querySelectorAll('video').forEach(v => {
+    const i = +v.dataset.i;
     io.observe(v);
     v.addEventListener('timeupdate', () => {
-      const s = state.items[+v.dataset.i];
-      if (v.currentTime >= s.end_s || v.currentTime < s.start_s - 0.5) v.currentTime = s.start_s;
-      drawLane(+v.dataset.i, v.currentTime);
+      const s = state.items[i];
+      if (!state.whole[i] && (v.currentTime >= s.end_s || v.currentTime < s.start_s - 0.5)) v.currentTime = s.start_s;
+      drawLane(i, v.currentTime); showTime(i);
     });
-    v.addEventListener('click', () => { v.muted = !v.muted; });
+    v.addEventListener('play', () => ppIcon(i)); v.addEventListener('pause', () => ppIcon(i));
+    v.addEventListener('click', () => playPause(i));
+    v.addEventListener('loadedmetadata', () => applyRotation(i));
+    v.addEventListener('loadeddata', () => { v.playbackRate = state.speed; });
+    v.playbackRate = state.speed;
   });
   document.querySelectorAll('canvas').forEach(c => {
     const i = +c.dataset.i;
-    loadLanes(+c.dataset.clip).then(() => drawLane(i));
+    chartInput(c, i);
+    loadLanes(+c.dataset.clip).then(() => { drawLane(i); legend(i); });
   });
+  state.items.forEach((s, i) => { rotNote(i); loadParts(i); });
   document.querySelectorAll('.card').forEach(el => swipe(el));
 }
+
+// ---------- player
+function ppIcon(i) { const v = vid(i), b = document.querySelector(`#c${i} .pp`); if (v && b) b.textContent = v.paused ? '▶' : '❚❚'; }
+function showTime(i) { const v = vid(i), t = document.querySelector(`#c${i} .time`), s = state.items[i];
+  if (v && t) t.textContent = `${fmt(v.currentTime)} / ${fmt(s.clip_duration||v.duration||0)}`; }
+function playPause(i) { const v = vid(i); if (!v) return; if (!v.getAttribute('src')) { v.src = v.dataset.src; v.load(); }
+  v.paused ? play(v) : v.pause(); }
+function restart(i) { const v = vid(i); if (!v) return; v.currentTime = state.items[i].start_s; play(v); }
+function jump(i, d) { const v = vid(i), s = state.items[i]; if (!v) return;
+  const t = Math.min(Math.max(0, v.currentTime + d), (s.clip_duration || v.duration) - 0.1);
+  if (!state.whole[i] && (t < s.start_s || t > s.end_s)) setWhole(i, true);
+  v.currentTime = t; drawLane(i, t); }
+function setWhole(i, on) { state.whole[i] = on; const b = document.querySelector(`#c${i} .mode`);
+  if (b) { b.textContent = on ? 'Whole clip' : 'Loop'; b.classList.toggle('on', on); } }
+function toggleWhole(i) { setWhole(i, !state.whole[i]); if (!state.whole[i]) restart(i); }
+function toggleSound(i) {
+  state.sound = !state.sound;
+  try { localStorage.setItem('hlf-sound', state.sound ? '1' : '0'); } catch (e) {}
+  document.querySelectorAll('video').forEach(v => { v.muted = !state.sound || !state.items[+v.dataset.i].has_audio; });
+  updateSoundButtons(); const v = vid(i); if (v && v.paused) play(v);
+}
+function updateSoundButtons() { document.querySelectorAll('.card').forEach(el => { const i = +el.dataset.i, b = el.querySelector('.snd'), v = vid(i);
+  if (b && state.items[i] && state.items[i].has_audio) b.textContent = v && !v.muted ? '🔊' : '🔇'; }); }
+
+function cycleSpeed(d) {
+  const k = SPEEDS.indexOf(state.speed);
+  state.speed = SPEEDS[((k < 0 ? 1 : k) + d + SPEEDS.length) % SPEEDS.length];
+  try { localStorage.setItem('hlf-speed', String(state.speed)); } catch (e) {}
+  document.querySelectorAll('video').forEach(v => { v.playbackRate = state.speed; v.preservesPitch = true; });
+  document.querySelectorAll('.spd').forEach(b => { b.textContent = state.speed + '×'; b.classList.toggle('on', state.speed !== 1); });
+}
+
+// ---------- rotation (degrees clockwise to show it upright)
+const rotOf = s => ((s.rotation_user ?? s.rotation_auto) || 0) % 360;
+function applyRotation(i) { const v = vid(i), s = state.items[i]; if (!v) return; const r = rotOf(s);
+  const k = r % 180 ? ((v.videoHeight / v.videoWidth) || 0.5625) : 1;
+  v.style.transform = r ? `rotate(${r}deg) scale(${k})` : ''; }
+function rotNote(i) { const s = state.items[i], el = document.querySelector(`#c${i} .rotnote`); if (!el) return;
+  const r = rotOf(s);
+  if (s.rotation_user != null) el.innerHTML = r || s.rotation_auto ? `Rotated ${r}° by you <button onclick="setRotation(${i}, null)">Back to automatic</button>` : '';
+  else if (s.rotation_auto) el.innerHTML = `Turned ${s.rotation_auto}° automatically: ${esc(s.rotation_why || '')} <button onclick="setRotation(${i}, 0)">Undo</button>`;
+  else el.innerHTML = ''; }
+function rotate(i) { setRotation(i, (rotOf(state.items[i]) + 90) % 360); }
+async function setRotation(i, r) {
+  const c = await api(`/api/clip/${state.items[i].clip_id}/rotation`, {rotation: r});
+  state.items.forEach((s, k) => { if (s.clip_id === c.id) { Object.assign(s, {rotation_user: c.rotation_user, rotation_auto: c.rotation_auto, rotation_why: c.rotation_why}); applyRotation(k); rotNote(k); } });
+}
+
+// ---------- chart: lines, legend, tap to seek, drag handles
 async function loadLanes(cid){ if (!state.lanes[cid]) state.lanes[cid] = api(`/api/clip/${cid}/lanes`); return state.lanes[cid]; }
-const LANE_COLORS = {tel_accel_dev:'#f0883e', tel_speed:'#d29922', motion:'#4c9aff', audio_peak:'#a371f7', sharpness:'#3fb950'};
+const LANES = {
+  score:{c:'#ffffff', n:'Highlight score', d:'What this pick was judged on. Picks start where it rises above the dashed line.'},
+  scenery:{c:'#39c5cf', n:'Scenery', d:'Color, contrast and open sky or horizon.'},
+  motion:{c:'#4c9aff', n:'On-screen change', d:'How much the picture changes from moment to moment.'},
+  tel_accel_dev:{c:'#f0883e', n:'GoPro shake', d:'Bumps, jumps and shaking felt by the GoPro’s motion sensor.'},
+  tel_speed:{c:'#d29922', n:'GoPro speed', d:'Speed from the GoPro’s GPS.'},
+  audio_peak:{c:'#a371f7', n:'Loud moments', d:'Sound that is loud compared with the seconds around it.'},
+  sharpness:{c:'#3fb950', n:'Sharpness', d:'Higher means a sharper, less blurry picture.'},
+};
+function geom(c, s) { const w = c.clientWidth, dur = s.clip_duration || 1; return {w, dur, x: t => t/dur*w, t: x => Math.min(Math.max(0, x/w*dur), dur)}; }
 async function drawLane(i, t) {
   const s = state.items[i]; const c = document.querySelector(`canvas[data-i="${i}"]`); if (!c) return;
-  const lanes = await state.lanes[s.clip_id]; if (!lanes) return;
-  const w = c.width = c.clientWidth * devicePixelRatio, h = c.height = 44 * devicePixelRatio;
-  const g = c.getContext('2d'); const dur = s.clip_duration || 1;
-  g.fillStyle = 'rgba(76,154,255,.15)';
-  g.fillRect(s.start_s/dur*w, 0, (s.end_s-s.start_s)/dur*w, h);
-  for (const [k, arr] of Object.entries(lanes)) {
-    g.strokeStyle = LANE_COLORS[k] || '#888'; g.lineWidth = devicePixelRatio; g.beginPath();
-    arr.forEach((y, x) => { const px = x/arr.length*w, py = h - 2 - y*(h-4); x ? g.lineTo(px,py) : g.moveTo(px,py); });
+  const data = await state.lanes[s.clip_id]; if (!data) return;
+  const dpr = devicePixelRatio, w = c.width = c.clientWidth * dpr, h = c.height = 64 * dpr;
+  const g = c.getContext('2d'); const dur = s.clip_duration || 1; const X = tt => tt/dur*w;
+  g.fillStyle = 'rgba(76,154,255,.18)'; g.fillRect(X(s.start_s), 0, X(s.end_s) - X(s.start_s), h);
+  const part = state.adding[i];
+  if (part) { g.fillStyle = 'rgba(210,153,34,.3)'; g.fillRect(X(part.a), 0, Math.max(dpr, X(part.b) - X(part.a)), h); }
+  (state.parts[i] || []).forEach(p => { g.fillStyle = 'rgba(63,185,80,.22)'; g.fillRect(X(p.start_s), 0, X(p.end_s) - X(p.start_s), h); });
+  const keys = Object.keys(data.lanes || {}).sort((a, b) => (a === 'score') - (b === 'score'));  // score on top
+  for (const k of keys) {
+    const arr = data.lanes[k];
+    g.strokeStyle = (LANES[k] || {}).c || '#888'; g.lineWidth = (k === 'score' ? 2.5 : 1) * dpr; g.beginPath();
+    arr.forEach((y, x) => { const px = x/arr.length*w, py = h - 3*dpr - y*(h - 6*dpr); x ? g.lineTo(px,py) : g.moveTo(px,py); });
     g.stroke();
   }
-  if (t != null) { g.fillStyle = '#fff'; g.fillRect(t/dur*w, 0, devicePixelRatio, h); }
+  if (data.bar != null) { const y = h - 3*dpr - data.bar*(h - 6*dpr); g.setLineDash([4*dpr, 4*dpr]);
+    g.strokeStyle = 'rgba(255,255,255,.6)'; g.lineWidth = dpr; g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke(); g.setLineDash([]); }
+  for (const e of [s.start_s, s.end_s]) {   // drag handles
+    g.fillStyle = '#fff'; g.fillRect(X(e) - 1.5*dpr, 0, 3*dpr, h);
+    g.fillRect(X(e) - 5*dpr, h/2 - 10*dpr, 10*dpr, 20*dpr);
+  }
+  const v = vid(i); const now = t != null ? t : v ? v.currentTime : null;
+  if (now != null) { g.fillStyle = '#ff5c5c'; g.fillRect(X(now) - dpr/2, 0, 1.5*dpr, h); }
 }
+function legend(i) {
+  const s = state.items[i], el = document.querySelector(`#c${i} .legend`); if (!el) return;
+  state.lanes[s.clip_id].then(data => {
+    const keys = Object.keys(LANES).filter(k => (data.lanes || {})[k]);
+    el.innerHTML = keys.map(k => `<span onclick="legendInfo(${i},'${k}')"><i style="background:${LANES[k].c}"></i>${LANES[k].n}${k === 'score' && data.activity ? ` (${esc(data.activity)})` : ''}</span>`).join('')
+      + `<span onclick="legendInfo(${i},'_')"><i style="background:#ff5c5c"></i>Now playing</span>`;
+  });
+}
+function legendInfo(i, k) {
+  const el = document.querySelector(`#c${i} .legend-info`); if (!el) return;
+  if (state.legendInfo[i] === k) { state.legendInfo[i] = null; el.textContent = ''; return; }
+  state.legendInfo[i] = k;
+  el.textContent = k === '_' ? 'Where the video is now. The shaded band is the highlight; drag its white handles to change it. Tap anywhere on the chart to jump there.'
+    : LANES[k].d + (k === 'score' ? '' : ' Each line is scaled to this clip.');
+}
+function chartInput(c, i) {
+  let drag = null;
+  const at = e => { const r = c.getBoundingClientRect(); return e.clientX - r.left; };
+  c.addEventListener('pointerdown', e => {
+    const s = state.items[i], G = geom(c, s), x = at(e);
+    const near = (t) => Math.abs(G.x(t) - x) <= 14;
+    drag = near(s.start_s) ? 'start_s' : near(s.end_s) ? 'end_s' : 'seek';
+    c.setPointerCapture(e.pointerId); move(e);
+  });
+  const move = e => {
+    if (!drag) return;
+    const s = state.items[i], G = geom(c, s), t = +G.t(at(e)).toFixed(2), v = vid(i);
+    if (drag === 'seek') {
+      if (v) { if (!v.getAttribute('src')) { v.src = v.dataset.src; v.load(); }
+        if (!state.whole[i] && (t < s.start_s || t > s.end_s)) setWhole(i, true);
+        v.currentTime = t; }
+      drawLane(i, t); return;
+    }
+    if (drag === 'start_s') s.start_s = Math.min(t, s.end_s - 1); else s.end_s = Math.max(t, s.start_s + 1);
+    if (v) { v.pause(); v.currentTime = s[drag]; }
+    drawLane(i, s[drag]);
+    const r = document.querySelector(`#c${i} .range`); if (r) r.textContent = `${fmt(s.start_s)}–${fmt(s.end_s)}`;
+  };
+  c.addEventListener('pointermove', move);
+  const end = () => {
+    if (drag === 'start_s' || drag === 'end_s') { const s = state.items[i];
+      update(i, {start_s: s.start_s, end_s: s.end_s}).then(() => restart(i)); }
+    drag = null;
+  };
+  c.addEventListener('pointerup', end); c.addEventListener('pointercancel', end);
+}
+
+// ---------- extra parts of the same video
+async function loadParts(i) {
+  const s = state.items[i]; if ((s.why || '').startsWith('Added by you')) return renderParts(i);
+  state.parts[i] = await api(`/api/clip/${s.clip_id}/parts`); renderParts(i); drawLane(i);
+}
+function renderParts(i) {
+  const el = document.querySelector(`#c${i} .parts`); if (!el) return; const s = state.items[i];
+  if ((s.why || '').startsWith('Added by you'))
+    return el.innerHTML = `<div class="row"><span class="sub">A part you added.</span><button onclick="deletePart(${s.id})">Delete it</button></div>`;
+  const list = (state.parts[i] || []).map(p => `<div class="row"><span>Extra part ${fmt(p.start_s)}–${fmt(p.end_s)}</span>
+      <button onclick="playPart(${i},${p.start_s})">▶</button><button onclick="deletePart(${p.id}, ${i})">✕</button></div>`).join('');
+  const a = state.adding[i];
+  el.innerHTML = list + (a ? `<div class="adding"><div class="sub">Play or tap the chart to the moment you want, then set its start and end.</div>
+      <div class="row" style="margin-top:6px"><button onclick="partMark(${i},'a')">Set start ${fmt(a.a)}</button>
+      <button onclick="partMark(${i},'b')">Set end ${fmt(a.b)}</button>
+      <button class="keep" onclick="savePart(${i})">Save part</button><button onclick="cancelPart(${i})">Cancel</button></div></div>`
+    : `<div><button onclick="startPart(${i})">+ Keep another part of this video</button></div>`);
+}
+function startPart(i) { const v = vid(i), s = state.items[i]; const t = v ? v.currentTime : s.end_s;
+  const a = t >= s.start_s && t <= s.end_s ? Math.min(s.end_s, (s.clip_duration||t) - 1) : t;
+  state.adding[i] = {a, b: Math.min(a + 5, s.clip_duration || a + 5)}; setWhole(i, true); renderParts(i); drawLane(i); }
+function partMark(i, k) { const v = vid(i), p = state.adding[i]; if (!v || !p) return; p[k] = +v.currentTime.toFixed(2);
+  if (p.b <= p.a) { if (k === 'a') p.b = p.a + 3; else p.a = Math.max(0, p.b - 3); } renderParts(i); drawLane(i); }
+function cancelPart(i) { delete state.adding[i]; renderParts(i); drawLane(i); }
+async function savePart(i) { const p = state.adding[i], s = state.items[i];
+  const r = await api('/api/segment/add', {parent_id: s.id, start_s: p.a, end_s: p.b});
+  if (r.error) return alert(r.error);
+  delete state.adding[i]; await loadParts(i); refreshTrips(); }
+async function deletePart(id, i) { if (!confirm('Delete this part you added?')) return;
+  await api(`/api/segment/${id}/delete`, {}); if (i == null) return render(); loadParts(i); refreshTrips(); }
+function playPart(i, t) { const v = vid(i); if (!v) return; setWhole(i, true); v.currentTime = t; play(v); }
+
 function swipe(el) {
   let x0 = null;
-  el.addEventListener('touchstart', e => { if (e.target.tagName !== 'INPUT') x0 = e.touches[0].clientX; }, {passive:true});
+  el.addEventListener('touchstart', e => { x0 = ['INPUT','CANVAS','BUTTON','VIDEO'].includes(e.target.tagName) ? null : e.touches[0].clientX; }, {passive:true});
   el.addEventListener('touchend', e => {
     if (x0 == null) return; const dx = e.changedTouches[0].clientX - x0; x0 = null;
     if (Math.abs(dx) > 90) decide(+el.dataset.i, dx > 0 ? 'kept' : 'rejected');
@@ -217,9 +407,13 @@ document.addEventListener('keydown', e => {
   if (state.tab !== 'hl' || e.target.tagName === 'INPUT' || !state.items.length) return;
   const i = state.focus;
   const map = {k:()=>decide(i,'kept'), x:()=>decide(i,'rejected'), '[':()=>nudge(i,'start_s',-1), ']':()=>nudge(i,'start_s',1),
-               '{':()=>nudge(i,'end_s',-1), '}':()=>nudge(i,'end_s',1), ' ':()=>setFocus(Math.min(i+1,state.items.length-1),true),
+               '{':()=>nudge(i,'end_s',-1), '}':()=>nudge(i,'end_s',1), ' ':()=>playPause(i), r:()=>restart(i),
+               ArrowLeft:()=>jump(i,-5), ArrowRight:()=>jump(i,5), m:()=>toggleSound(i), l:()=>toggleWhole(i),
+               '>':()=>cycleSpeed(1), '<':()=>cycleSpeed(-1), '.':()=>cycleSpeed(1), ',':()=>cycleSpeed(-1),
+               n:()=>setFocus(Math.min(i+1,state.items.length-1),true),
                ArrowDown:()=>setFocus(Math.min(i+1,state.items.length-1),true), ArrowUp:()=>setFocus(Math.max(i-1,0),true)};
-  if (map[e.key]) { e.preventDefault(); map[e.key](); }
+  const fn = map[e.key] || map[e.key.toLowerCase?.()];
+  if (fn && !e.metaKey && !e.ctrlKey) { e.preventDefault(); fn(); }
   else if ('12345'.includes(e.key)) rate(i, +e.key);
 });
 
@@ -253,7 +447,8 @@ async function doExport() {
   $('#exp').textContent = 'Writing timeline…';
   const r = await api('/api/export', {trip: state.trip});
   $('#exp').innerHTML = r.error ? esc(r.error) :
-    `Saved <code>${esc(r.timeline)}</code> (${r.segments} segments).<br>In Resolve: File → Import → Timeline, choose this .otio file.`;
+    `Saved <code>${esc(r.timeline)}</code> (${r.segments} segments).<br>In Resolve: File → Import → Timeline, choose this .otio file.`
+    + (r.rotated ? `<br>${r.rotated} rotated clip${r.rotated>1?'s are':' is'} marked with a red marker: set Rotation in Resolve's Inspector (Transform).` : '');
 }
 
 document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => {

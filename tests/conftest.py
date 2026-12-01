@@ -52,3 +52,17 @@ def drive_footage(tmp_path_factory) -> Path:
     # a dull, unchanging gray shot: still junk (frozen and not scenic)
     ff("-f", "lavfi", "-i", "color=c=gray:size=640x360:rate=30:duration=30", *x264, str(d / "20261005_130000.mp4"))
     return d.parent
+
+
+@pytest.fixture(scope="session")
+def upside_down_footage(tmp_path_factory) -> Path:
+    """Two made-up outdoor shots, one filmed upside down (sky at the bottom)."""
+    d = tmp_path_factory.mktemp("flip") / "day1"
+    d.mkdir()
+    x264 = ["-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p"]
+    scene = ("color=c=0x8EC9F0:size=640x140:rate=30:duration=20[sky];"
+             "mandelbrot=size=640x220:rate=30:end_scale=0.6,trim=duration=20,setpts=PTS-STARTPTS[ground];"
+             "[sky][ground]vstack")
+    ff("-filter_complex", scene, "-t", "20", *x264, str(d / "20261006_090000.mp4"))
+    ff("-filter_complex", scene + ",hflip,vflip", "-t", "20", *x264, str(d / "20261006_093000.mp4"))
+    return d.parent
