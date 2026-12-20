@@ -1,4 +1,4 @@
-# Mac test checklist (v0.3.4)
+# Mac test checklist (v0.3.5)
 
 **Install (one line)**
 - [ ] Paste in Terminal: `curl -fsSL https://raw.githubusercontent.com/SethDonohue/highlight-finder/main/install.sh | bash`
@@ -12,6 +12,16 @@
 - [ ] Try Enter on the folder question (says it's required), `?` (more help) and `b` (goes back)
 - [ ] Trip name default makes sense (not "DCIM" or "100GOPRO"); activity accepts a number or a name
 - [ ] The summary shows free space and a `hlf run ...` command; Enter starts it
+
+**Not junk section (new in v0.3.5)**
+- [ ] Junk tab shows two buttons: Suggested junk (N) and Not junk (N)
+- [ ] Tap "Not junk" on a suggested clip: a message says it moved, and the Not junk count goes up
+- [ ] Open Not junk: the clip plays whole in the review player, with Keep/Reject at the bottom; its row says To review
+- [ ] Trim it (handles, I/O or Shift/Option+arrows) and tap Keep: the row says Kept 1 part and the part shows under the chart
+- [ ] "+ Keep another part" adds a second piece (overlaps ask first); the row says Kept 2 parts
+- [ ] Reject: it asks before dropping the kept parts, then the row says Back in junk; Reject again rescues it
+- [ ] Export: kept parts of rescued clips are in the rough cut
+- [ ] Re-run the trip (Continue a trip): picks found in a rescued clip start with "rescued ·" in Highlights
 
 **Edge preview (new in v0.3.4)**
 - [ ] Drag the end handle and let go: the video stays paused on the new last frame (no jump back)

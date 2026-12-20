@@ -4,7 +4,7 @@ Finds the best moments in GoPro and phone trip footage, flags junk, and hands yo
 
 ## Status
 
-**v0.3.4**: the preview holds on the start or end you just moved. v0.3.3: keyboard trimming (I/O, Shift/Option + arrows). v0.3.2: a cleaner review page (one player, 10 picks at a time, Keep/Reject at the bottom) and no overlapping picks. v0.3.1 added a better review player (speed, restart, sound, whole clip, drag handles, extra parts) and upside-down detection. v0.3.0 added several activities per trip (plus your own), each clip judged by the one that fits it best, and scenery-aware picks for drives and hikes. Guided mode with arrow-key menus (just type `hlf`) and a one-line installer, on top of v0.1.0's ingest, GoPro telemetry, junk triage, highlight proposals, review UI (Mac and phone) and DaVinci Resolve rough cut. Next: AI signals (search, sound events, transcripts), then the rendered final cut. See `CHANGELOG.md` and `TEST-CHECKLIST.md`.
+**v0.3.5**: a Not junk section to review the clips you rescued from junk, played whole, keeping just the parts you want. v0.3.4: the preview holds on the start or end you just moved. v0.3.3: keyboard trimming (I/O, Shift/Option + arrows). v0.3.2: a cleaner review page (one player, 10 picks at a time, Keep/Reject at the bottom) and no overlapping picks. v0.3.1 added a better review player (speed, restart, sound, whole clip, drag handles, extra parts) and upside-down detection. v0.3.0 added several activities per trip (plus your own), each clip judged by the one that fits it best, and scenery-aware picks for drives and hikes. Guided mode with arrow-key menus (just type `hlf`) and a one-line installer, on top of v0.1.0's ingest, GoPro telemetry, junk triage, highlight proposals, review UI (Mac and phone) and DaVinci Resolve rough cut. Next: AI signals (search, sound events, transcripts), then the rendered final cut. See `CHANGELOG.md` and `TEST-CHECKLIST.md`.
 
 ## Install on the Mac (one line, about 10 minutes)
 
@@ -66,7 +66,7 @@ hlf serve --lan    # also from your phone on the same Wi-Fi: open the link it pr
 ```
 
 - **Highlights:** each proposal loops inside its in/out points. Keep, Reject, nudge start/end by 0.5 s, rate 1–5, tag, note. On the phone, swipe right to keep and left to reject. On the Mac: K, X, `[` `]`, `{` `}`, 1–5, Space.
-- **Junk:** clips the program thinks are accidental (too short, lens covered, frozen, blurry), with thumbnails and the reason. Confirm in bulk or rescue any clip.
+- **Junk:** clips the program thinks are accidental (too short, lens covered, frozen, blurry), with thumbnails and the reason. Confirm in bulk or rescue any clip. Rescued clips go to **Not junk**, where each plays whole in the review player so you can keep the parts you want (or send it back).
 - **Export:** writes the Resolve rough cut.
 
 ## The Resolve rough cut

@@ -36,7 +36,8 @@ CREATE TABLE IF NOT EXISTS clips (
   hilights TEXT DEFAULT '[]',         -- JSON [seconds,...]
   rotation_auto INTEGER DEFAULT 0,    -- degrees clockwise to show it upright (detected)
   rotation_user INTEGER,              -- the owner's choice; wins over auto when set
-  rotation_why TEXT
+  rotation_why TEXT,
+  rescued_at REAL                     -- when the owner marked a suggested-junk clip "not junk"
 );
 CREATE TABLE IF NOT EXISTS clip_files (
   clip_id INTEGER NOT NULL REFERENCES clips(id),
@@ -90,6 +91,7 @@ ADDED_COLUMNS = [
     ("clips", "rotation_auto", "INTEGER DEFAULT 0"),
     ("clips", "rotation_user", "INTEGER"),
     ("clips", "rotation_why", "TEXT"),
+    ("clips", "rescued_at", "REAL"),
 ]
 
 

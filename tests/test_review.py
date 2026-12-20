@@ -175,4 +175,47 @@ def test_older_database_gets_new_columns(tmp_path):
     con2 = db.connect(home)
     row = con2.execute("SELECT * FROM clips").fetchone()
     assert row["name"] == "old" and row["rotation_auto"] == 0 and row["rotation_user"] is None
+    assert row["rescued_at"] is None
     assert db.rotation(row) == 0
+
+
+@needs_ffmpeg
+def test_rescued_clips_review(review):
+    home, base = review
+    junk = [r for r in call(base, "/api/triage?trip=Drive") if r["bucket"] == "suggested_reject"]
+    assert junk
+    cid = junk[0]["id"]
+    assert call(base, "/api/rescued?trip=Drive") == []
+    call(base, f"/api/clip/{cid}/bucket", {"bucket": "candidate_confirmed"})
+    rows = call(base, "/api/rescued?trip=Drive")
+    assert [r["clip_id"] for r in rows] == [cid]
+    r = rows[0]
+    assert r["rescue"] and r["status"] == "proposed" and r["start_s"] == 0 and r["end_s"] == r["clip_duration"]
+    assert r["rescued_at"] and r["why"].startswith("Rescued from junk")
+
+    kept = call(base, f"/api/clip/{cid}/keep", {"start_s": 2, "end_s": 6})
+    assert kept["status"] == "kept" and kept["why"].startswith("Added by you")
+    assert call(base, f"/api/clip/{cid}/keep", {"start_s": 4, "end_s": 8})["overlap"] == [[2.0, 6.0]]
+    assert call(base, f"/api/clip/{cid}/keep", {"start_s": 4, "end_s": 8, "force": True})["status"] == "kept"
+    r = call(base, "/api/rescued?trip=Drive")[0]
+    assert r["status"] == "kept" and r["kept_count"] == 2
+    assert len(call(base, f"/api/clip/{cid}/parts")) == 2
+    assert call(base, "/api/export", {"trip": "Drive"})["segments"] == 2
+
+    # send it back to junk and drop its parts: it stays listed as "back in junk"
+    call(base, f"/api/clip/{cid}/bucket", {"bucket": "rejected", "drop_parts": True})
+    r = call(base, "/api/rescued?trip=Drive")[0]
+    assert r["status"] == "back" and r["kept_count"] == 0
+    assert "No kept segments" in call(base, "/api/export", {"trip": "Drive"})["error"]
+
+
+@needs_ffmpeg
+def test_rescued_clip_picks_are_labelled(review):
+    home, base = review
+    con = sqlite3.connect(home / "index.db")
+    name = "20261005_120000"   # the busy clip: it gets picks
+    con.execute("UPDATE clips SET bucket='candidate_confirmed' WHERE name=?", (name,))
+    con.commit()
+    main(["--home", str(home), "score", "--trip", "Drive"])
+    whys = [w for (w,) in con.execute("SELECT s.why FROM segments s JOIN clips c ON c.id=s.clip_id WHERE c.name=?", (name,))]
+    assert whys and all(w.startswith("rescued · ") for w in whys)

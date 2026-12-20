@@ -57,6 +57,7 @@
   .badge { display:inline-block; font-size:11px; font-weight:600; padding:2px 8px; border-radius:999px; vertical-align:middle; }
   .badge.kept { background:rgba(52,199,89,.15); color:var(--keep); }
   .badge.rejected { background:rgba(255,95,86,.15); color:var(--rej); }
+  .badge.todo { background:var(--s3); color:var(--muted); }
   .note-line { font-size:13px; margin-top:6px; color:var(--warn); display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
   .note-line button { min-height:28px; padding:3px 10px; font-size:13px; }
   .claude { font-size:13px; margin-top:6px; color:#b9c4ff; }
@@ -84,7 +85,7 @@
   .listhead { display:flex; align-items:center; gap:8px; margin:18px 2px 8px; color:var(--muted); font-size:13px; }
   .listhead .pager { margin-left:auto; display:flex; gap:6px; }
   .listhead .pager button { min-height:34px; padding:4px 12px; }
-  .list { display:grid; gap:6px; }
+  .list { display:grid; grid-template-columns:minmax(0,1fr); gap:6px; }
   .item { display:flex; gap:12px; align-items:center; background:var(--s1); border-radius:12px; padding:8px; cursor:pointer; border:1px solid transparent; }
   .item:hover { background:var(--s2); }
   .item.cur { border-color:var(--acc); background:#141d2b; }
@@ -153,7 +154,7 @@ function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.ad
   clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 1600); }
 const PAGE = 10;
 const state = { trip:null, tab:'hl', filter:'proposed', items:[], cur:0, page:0, lanes:{}, sound:false, speed:1,
-                whole:false, adding:null, parts:[], legendKey:null, junkPage:0 };
+                whole:false, adding:null, parts:[], legendKey:null, junkPage:0, junkView:'suggested', junkCounts:{} };
 try { state.sound = localStorage.getItem('hlf-sound') === '1'; state.speed = +localStorage.getItem('hlf-speed') || 1; } catch (e) {}
 const SPEEDS = [0.5, 1, 1.5, 2];
 const api = (p, body) => fetch(p, body ? {method:'POST', headers:{'Content-Type':'application/json'},
@@ -177,27 +178,33 @@ function stats() {
   $('#stats').textContent = `${t.activities} · ${t.clips} clips · ${len} · ${t.segments} picks · ${t.kept} kept · ${t.junk} possible junk`;
 }
 async function refreshTrips(){ state.trips = await api('/api/trips'); stats(); }
+const playerView = () => state.tab === 'hl' || (state.tab === 'junk' && state.junkView === 'rescued');
 async function render() {
   stats();
   $('#filters').style.display = state.tab === 'hl' ? '' : 'none';
-  $('#bar').classList.toggle('hidden', state.tab !== 'hl');
-  if (state.tab === 'hl') return renderHighlights();
+  $('#bar').classList.toggle('hidden', !playerView());
   const v = $('#player'); if (v) v.pause();
-  if (state.tab === 'junk') return renderJunk();
+  if (state.tab === 'hl') return renderHighlights();
+  if (state.tab === 'junk') return state.junkView === 'rescued' ? renderRescued() : renderJunk();
   return renderExport();
 }
 
 // ---------------------------------------------------------------- highlights: one player + a list of 10
 async function renderHighlights() {
   const feat = $('#featured').checked ? 1 : 0;
-  state.items = await api(`/api/segments?trip=${encodeURIComponent(state.trip)}&status=${state.filter}&featured=${feat}`);
-  state.cur = 0; state.page = 0; state.adding = null;
-  if (!state.items.length) {
-    $('#bar').classList.add('hidden');
-    $('#main').innerHTML = `<div class="empty">${state.filter === 'proposed' ? 'Nothing left to review here.' : 'Nothing here.'}${feat ? '<br>Untick “Top picks” to see the rest.' : ''}</div>`;
-    return;
-  }
-  $('#main').innerHTML = `
+  const items = await api(`/api/segments?trip=${encodeURIComponent(state.trip)}&status=${state.filter}&featured=${feat}`);
+  buildPlayer(items, '', `<div class="empty">${state.filter === 'proposed' ? 'Nothing left to review here.' : 'Nothing here.'}${feat ? '<br>Untick “Top picks” to see the rest.' : ''}</div>`);
+}
+async function renderRescued() {   // clips you marked "not junk", played whole so you can keep what you want
+  const [items] = await Promise.all([api(`/api/rescued?trip=${encodeURIComponent(state.trip)}`), junkCounts()]);
+  buildPlayer(items, junkTabs() + `<div class="meta" style="margin:0 2px 12px">Clips you marked “Not junk”, newest first. Each plays whole: trim it (handles, I/O) and Keep, add more parts, or Reject to send it back to junk.</div>`,
+    junkTabs() + '<div class="empty">No rescued clips yet. Tap “Not junk” on a suggested junk clip and it shows up here to review.</div>');
+}
+function buildPlayer(items, head, emptyHtml) {
+  state.items = items; state.cur = 0; state.page = 0; state.adding = null;
+  if (!state.items.length) { $('#bar').classList.add('hidden'); $('#main').innerHTML = emptyHtml; return; }
+  $('#bar').classList.remove('hidden');
+  $('#main').innerHTML = head + `
     <div class="panel">
       <div class="vwrap"><video id="player" playsinline preload="auto"></video><span class="vtime" id="time"></span></div>
       <div class="controls">
@@ -215,7 +222,7 @@ async function renderHighlights() {
     <div class="listhead"><span id="count"></span><div class="pager">
       <button id="prevp" onclick="setPage(state.page-1)">‹ Prev</button><button id="nextp" onclick="setPage(state.page+1)">Next ›</button></div></div>
     <div class="list" id="list"></div>
-    <div class="keys">Space play · R restart · ← → 5 s · I / O set start / end here · Shift+← → move start · Option+← → move end · &lt; &gt; speed · M sound · L loop/whole · K keep · X reject · ↓ ↑ next/previous · 1–5 rate<br>
+    <div class="keys">Space play · R restart · ← → 5 s · I / O set start / end here · Shift+← → move start · Option+← → move end · &lt; &gt; speed · M sound · L loop/whole · K keep · X reject · ↓ ↑ next/previous${items[0].rescue ? '' : ' · 1–5 rate'}<br>
       Chart: tap to jump there · drag the white handles to change start and end</div>`;
   const v = $('#player');
   v.addEventListener('timeupdate', () => {
@@ -238,13 +245,13 @@ function setPage(p) {
 }
 function renderList() {
   const a = state.page * PAGE, rows = state.items.slice(a, a + PAGE), n = state.items.length;
-  $('#count').textContent = `Picks ${a + 1}–${a + rows.length} of ${n}`;
+  $('#count').textContent = `${state.items[0] && state.items[0].rescue ? 'Clips' : 'Picks'} ${a + 1}–${a + rows.length} of ${n}`;
   $('#prevp').disabled = state.page === 0; $('#nextp').disabled = a + PAGE >= n;
   $('#list').innerHTML = rows.map((s, k) => { const i = a + k; return `
-    <div class="item ${s.status} ${i === state.cur ? 'cur' : ''}" onclick="select(${i}, true)">
+    <div class="item ${s.status === 'back' ? 'rejected' : s.status} ${i === state.cur ? 'cur' : ''}" onclick="select(${i}, true)">
       <img loading="lazy" src="${thumb(s)}" alt="" style="${rotOf(s) ? `transform:rotate(${rotOf(s)}deg)${rotOf(s) % 180 ? ' scale(.56)' : ''}` : ''}">
       <div><div class="t">${esc(s.caption || s.why || 'Moment')}</div>
-        <div class="m">${esc(s.clip_name)} · ${fmt(s.start_s)}–${fmt(s.end_s)} ${s.status !== 'proposed' ? `<span class="badge ${s.status}">${s.status === 'kept' ? 'Kept' : 'Rejected'}</span>` : ''}</div></div>
+        <div class="m">${esc(s.clip_name)} · ${fmt(s.start_s)}–${fmt(s.end_s)} ${badge(s)}</div></div>
     </div>`; }).join('');
 }
 async function select(i, scroll) {
@@ -264,30 +271,35 @@ async function select(i, scroll) {
   if (scroll) window.scrollTo({top:0, behavior:'smooth'});
 }
 function go(d) { if (state.items.length) select(state.cur + d, false); }
+function badge(s) {
+  if (s.rescue) return s.status === 'back' ? '<span class="badge rejected">Back in junk</span>'
+    : s.kept_count ? `<span class="badge kept">Kept ${s.kept_count} part${s.kept_count > 1 ? 's' : ''}</span>` : '<span class="badge todo">To review</span>';
+  return s.status !== 'proposed' ? `<span class="badge ${s.status}">${s.status === 'kept' ? 'Kept' : 'Rejected'}</span>` : '';
+}
 function renderInfo() {
   const s = cur();
   $('#info').innerHTML = `
-    <div class="title">${esc(s.caption || s.why || 'Moment')} ${s.status !== 'proposed' ? `<span class="badge ${s.status}">${s.status === 'kept' ? 'Kept' : 'Rejected'}</span>` : ''}</div>
-    <div class="meta">${esc(s.clip_name)} · ${esc(s.camera)} · <span id="range">${fmt(s.start_s)}–${fmt(s.end_s)}</span> · score ${(s.score||0).toFixed(2)}</div>
+    <div class="title">${esc(s.caption || s.why || 'Moment')} ${badge(s)}</div>
+    <div class="meta">${esc(s.clip_name)} · ${esc(s.camera)} · <span id="range">${fmt(s.start_s)}–${fmt(s.end_s)}</span>${s.rescue ? ' · the range Keep will save' : ` · score ${(s.score||0).toFixed(2)}`}</div>
     ${s.caption && s.why ? `<div class="meta">${esc(s.why)}</div>` : ''}
     ${s.claude_note ? `<div class="claude">Claude: ${esc(s.claude_note)}</div>` : ''}
     <div class="note-line" id="rotnote"></div>
     <canvas id="chart"></canvas>
     <div class="legend" id="legend"></div><div class="legend-info" id="legend-info"></div>
     <div class="parts" id="parts"></div>
-    <details class="more"><summary>More: fine-tune, rate, tags, note</summary><div class="more-body">
+    <details class="more"><summary>${s.rescue ? 'More: fine-tune the range' : 'More: fine-tune, rate, tags, note'}</summary><div class="more-body">
       <div class="nudge">
         <button onclick="nudge('start_s',-1)" title="Shift+←">◀ start</button><button onclick="nudge('start_s',1)" title="Shift+→">start ▶</button>
         <button onclick="nudge('end_s',-1)" title="Option+←">◀ end</button><button onclick="nudge('end_s',1)" title="Option+→">end ▶</button>
       </div>
       <div class="row" style="display:flex;gap:6px"><button style="flex:1" onclick="setEdge('start_s', $('#player').currentTime)">Start here (I)</button>
         <button style="flex:1" onclick="setEdge('end_s', $('#player').currentTime)">End here (O)</button></div>
-      <div class="stars" id="stars">${[1,2,3,4,5].map(n => `<button class="${(s.rating||0)>=n?'on':''}" onclick="rate(${n})">★</button>`).join('')}</div>
+      ${s.rescue ? '' : `<div class="stars" id="stars">${[1,2,3,4,5].map(n => `<button class="${(s.rating||0)>=n?'on':''}" onclick="rate(${n})">★</button>`).join('')}</div>
       <input placeholder="Tags, comma separated" value="${esc(JSON.parse(s.tags || '[]').join(', '))}" onchange="setTags(this.value)">
-      <input placeholder="Note" value="${esc(s.note||'')}" onchange="update({note:this.value})">
+      <input placeholder="Note" value="${esc(s.note||'')}" onchange="update({note:this.value})">`}
     </div></details>`;
   $('#bar .keep').classList.toggle('on', s.status === 'kept');
-  $('#bar .rej').classList.toggle('on', s.status === 'rejected');
+  $('#bar .rej').classList.toggle('on', s.status === 'rejected' || s.status === 'back');
   rotNote();
   const c = $('#chart'); if (c && !c.dataset.bound) chartInput();
   renderParts(); legend(); drawChart();   // the panel is rebuilt, so redraw everything in it
@@ -295,15 +307,43 @@ function renderInfo() {
 
 // ---------------------------------------------------------------- decisions
 async function update(patch) {
-  const s = cur(); const r = await api(`/api/segment/${s.id}`, patch);
+  const s = cur(); if (s.rescue) return Object.assign(s, patch);   // a rescued clip's range is saved when you Keep
+  const r = await api(`/api/segment/${s.id}`, patch);
   Object.assign(s, r); return s;
 }
 async function decide(status) {
-  const s = cur(); if (!s) return; const was = s.status;
+  const s = cur(); if (!s) return;
+  if (s.rescue) return decideRescued(status);
+  const was = s.status;
   await update({status: was === status ? 'proposed' : status});
   refreshTrips();
   if (was !== status && state.cur < state.items.length - 1) select(state.cur + 1, false);
   else { renderInfo(); renderList(); }
+}
+async function decideRescued(status) {
+  const s = cur();
+  if (status === 'kept') {
+    let r = await api(`/api/clip/${s.clip_id}/keep`, {start_s: s.start_s, end_s: s.end_s});
+    if (r.overlap) {
+      if (!confirm(`This overlaps a part you already kept (${r.overlap.map(o => fmt(o[0]) + '–' + fmt(o[1])).join(', ')}). Keep it anyway?`)) return;
+      r = await api(`/api/clip/${s.clip_id}/keep`, {start_s: s.start_s, end_s: s.end_s, force: true});
+    }
+    if (r.error) return alert(r.error);
+    s.kept_count = (s.kept_count || 0) + 1; s.status = 'kept'; toast(`Kept ${fmt(s.start_s)}–${fmt(s.end_s)}`);
+  } else {
+    if (s.status === 'back') {   // second tap: rescue it again
+      await api(`/api/clip/${s.clip_id}/bucket`, {bucket: 'candidate_confirmed'});
+      s.status = s.kept_count ? 'kept' : 'proposed'; toast('Back in Not junk');
+    } else {
+      const drop = s.kept_count ? confirm(`You kept ${s.kept_count} part${s.kept_count > 1 ? 's' : ''} of this clip. Send it back to junk and drop ${s.kept_count > 1 ? 'them' : 'it'} too?`) : false;
+      if (s.kept_count && !drop) return;
+      await api(`/api/clip/${s.clip_id}/bucket`, {bucket: 'rejected', drop_parts: drop});
+      if (drop) s.kept_count = 0;
+      s.status = 'back'; toast('Sent back to junk');
+    }
+  }
+  refreshTrips(); junkCounts();
+  if (state.cur < state.items.length - 1) select(state.cur + 1, false); else { renderInfo(); renderList(); loadParts(); }
 }
 function nudge(key, dir) { const s = cur(); setEdge(key, +(s[key] + dir*0.5).toFixed(2)); }
 function showEdge(key) {   // pause on the exact frame at the start or end until you press play
@@ -460,38 +500,42 @@ async function loadParts() {
 function renderParts() {
   const el = $('#parts'), s = cur(); if (!el) return;
   if (isPart(s)) { el.innerHTML = `<div class="row"><span class="meta">A part you added to this video.</span><button onclick="deletePart(${s.id}, true)">Delete it</button></div>`; return; }
-  const list = state.parts.map(p => `<div class="row"><span>Extra part ${fmt(p.start_s)}–${fmt(p.end_s)}</span>
+  const list = state.parts.map(p => `<div class="row"><span>${s.rescue ? 'Kept part' : 'Extra part'} ${fmt(p.start_s)}–${fmt(p.end_s)}</span>
       <button onclick="playAt(${p.start_s})" title="Play it">▶</button><button onclick="deletePart(${p.id})" title="Delete it">✕</button></div>`).join('');
   const a = state.adding;
   el.innerHTML = list + (a ? `<div class="adding"><div class="hint">Play or tap the chart to the moment you want, then set its start and end.</div>
       <div class="row"><button onclick="partMark('a')">Set start ${fmt(a.a)}</button><button onclick="partMark('b')">Set end ${fmt(a.b)}</button>
       <button class="on" onclick="savePart()">Save part</button><button onclick="cancelPart()">Cancel</button></div></div>`
-    : `<div class="row"><button onclick="startPart()">+ Keep another part of this video</button></div>`);
+    : (s.rescue && !state.parts.length ? '' : `<div class="row"><button onclick="startPart()">+ Keep another part of this video</button></div>`));
 }
 function startPart() { const v = $('#player'), s = cur(), dur = s.clip_duration || v.duration;
-  let a = v.currentTime; if (a >= s.start_s && a <= s.end_s) a = Math.min(s.end_s, dur - 1);
+  let a = v.currentTime; if (!s.rescue && a >= s.start_s && a <= s.end_s) a = Math.min(s.end_s, dur - 1);
+  if (s.rescue) a = Math.min(a, Math.max(0, dur - 3));
   state.adding = {a: +a.toFixed(2), b: +Math.min(a + 5, dur).toFixed(2)}; setWhole(true); renderParts(); drawChart(); }
 function partMark(k) { const p = state.adding; p[k] = +$('#player').currentTime.toFixed(2);
   if (p.b <= p.a) { if (k === 'a') p.b = p.a + 3; else p.a = Math.max(0, p.b - 3); } renderParts(); drawChart(); }
 function cancelPart() { state.adding = null; renderParts(); drawChart(); }
 async function savePart(force) {
   const p = state.adding, s = cur();
-  let r = await api('/api/segment/add', {parent_id: s.id, start_s: p.a, end_s: p.b, force: !!force});
+  let r = s.rescue ? await api(`/api/clip/${s.clip_id}/keep`, {start_s: p.a, end_s: p.b, force: !!force})
+                   : await api('/api/segment/add', {parent_id: s.id, start_s: p.a, end_s: p.b, force: !!force});
   if (r.overlap) {
     if (!confirm(`This overlaps ${r.overlap.map(o => fmt(o[0]) + '–' + fmt(o[1])).join(', ')}. Keep it anyway?`)) return;
     return savePart(true);
   }
   if (r.error) return alert(r.error);
   state.adding = null; await loadParts(); refreshTrips();
+  if (s.rescue) { s.kept_count = state.parts.length; if (s.status === 'proposed') s.status = 'kept'; renderInfo(); renderList(); }
 }
 async function deletePart(id, self) { if (!confirm('Delete this part you added?')) return;
-  await api(`/api/segment/${id}/delete`, {}); refreshTrips(); if (self) return renderHighlights(); loadParts(); }
+  await api(`/api/segment/${id}/delete`, {}); refreshTrips(); if (self) return render(); await loadParts();
+  const s = cur(); if (s && s.rescue) { s.kept_count = state.parts.length; if (!s.kept_count && s.status === 'kept') s.status = 'proposed'; renderInfo(); renderList(); } }
 function playAt(t) { const v = $('#player'); setWhole(true); v.currentTime = t; play(); }
 
 // ---------------------------------------------------------------- keyboard
 document.addEventListener('keydown', e => {
   const typing = e.target.tagName === 'TEXTAREA' || (e.target.tagName === 'INPUT' && !['checkbox','radio','button'].includes(e.target.type));
-  if (state.tab !== 'hl' || typing || !state.items.length || e.metaKey || e.ctrlKey) return;
+  if (!playerView() || typing || !state.items.length || e.metaKey || e.ctrlKey) return;
   if (e.target.tagName === 'SELECT' || e.target.type === 'checkbox') e.target.blur();   // keys belong to the review
   // trimming: Shift+arrows move the start, Option/Alt+arrows move the end, I/O set them at the playhead
   if ((e.shiftKey || e.altKey) && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
@@ -504,17 +548,31 @@ document.addEventListener('keydown', e => {
     ArrowDown:()=>go(1), n:()=>go(1), ArrowUp:()=>go(-1), p:()=>go(-1),
     '[':()=>nudge('start_s',-1), ']':()=>nudge('start_s',1), '{':()=>nudge('end_s',-1), '}':()=>nudge('end_s',1)};
   const fn = map[e.key] || map[e.key.toLowerCase()];
-  if (fn) { e.preventDefault(); fn(); } else if ('12345'.includes(e.key)) rate(+e.key);
+  if (fn) { e.preventDefault(); fn(); } else if ('12345'.includes(e.key) && !cur().rescue) rate(+e.key);
 });
 
 // ---------------------------------------------------------------- junk (10 at a time)
+async function junkCounts() {
+  const [t, r] = await Promise.all([api(`/api/triage?trip=${encodeURIComponent(state.trip)}`), api(`/api/rescued?trip=${encodeURIComponent(state.trip)}`)]);
+  state.junkCounts = {suggested: t.filter(x => x.bucket === 'suggested_reject').length, rescued: r.filter(x => x.status !== 'back').length};
+  document.querySelectorAll('#junktabs [data-jv]').forEach(b => { b.textContent = b.dataset.jv === 'rescued'
+    ? `Not junk (${state.junkCounts.rescued})` : `Suggested junk (${state.junkCounts.suggested})`; });
+  return state.junkCounts;
+}
+function junkTabs() {
+  const c = state.junkCounts, on = v => state.junkView === v ? 'on' : '';
+  return `<div class="seg" id="junktabs" style="margin-bottom:12px">
+    <button data-jv="suggested" class="${on('suggested')}" onclick="setJunkView('suggested')">Suggested junk${c.suggested != null ? ` (${c.suggested})` : ''}</button>
+    <button data-jv="rescued" class="${on('rescued')}" onclick="setJunkView('rescued')">Not junk${c.rescued != null ? ` (${c.rescued})` : ''}</button></div>`;
+}
+function setJunkView(v) { state.junkView = v; state.junkPage = 0; render(); }
 async function renderJunk() {
-  const rows = await api(`/api/triage?trip=${encodeURIComponent(state.trip)}`);
+  const [rows] = await Promise.all([api(`/api/triage?trip=${encodeURIComponent(state.trip)}`), junkCounts()]);
   const pending = rows.filter(r => r.bucket === 'suggested_reject'); state.junk = pending;
   const n = rows.length, pages = Math.max(1, Math.ceil(n / PAGE));
   state.junkPage = Math.min(state.junkPage, pages - 1);
   const a = state.junkPage * PAGE, show = rows.slice(a, a + PAGE);
-  $('#main').innerHTML = !n ? '<div class="empty">No junk suggested.</div>' : `
+  $('#main').innerHTML = junkTabs() + (!n ? '<div class="empty">No junk suggested.</div>' : `
     ${pending.length ? `<button class="on" style="width:100%;margin-bottom:12px" onclick="confirmAll()">Reject all ${pending.length} suggested junk clips</button>` : ''}
     <div class="listhead" style="margin-top:0"><span>Clips ${a + 1}–${a + show.length} of ${n}</span><div class="pager">
       <button ${state.junkPage ? '' : 'disabled'} onclick="state.junkPage--;renderJunk()">‹ Prev</button>
@@ -524,9 +582,10 @@ async function renderJunk() {
       <div class="meta">${esc(r.name)} · ${esc(r.camera)} · ${r.duration.toFixed(1)} s · ${r.bucket === 'rejected' ? 'rejected' : 'suggested'}</div>
       <div class="thumbs">${r.thumbs.map(t => `<img loading="lazy" src="${t}" alt="">`).join('')}</div>
       <div class="two"><button style="color:var(--rej)" onclick="bucket(${r.id},'rejected')">Reject clip</button>
-        <button style="color:var(--keep)" onclick="bucket(${r.id},'candidate_confirmed')">Not junk</button></div></div>`).join('')}</div>`;
+        <button style="color:var(--keep)" onclick="bucket(${r.id},'candidate_confirmed')">Not junk</button></div></div>`).join('')}</div>`);
 }
-async function bucket(id, b) { await api(`/api/clip/${id}/bucket`, {bucket:b}); await refreshTrips(); renderJunk(); }
+async function bucket(id, b) { await api(`/api/clip/${id}/bucket`, {bucket:b}); await refreshTrips(); renderJunk();
+  if (b === 'candidate_confirmed') toast('Moved to Not junk: review it there'); }
 async function confirmAll() { for (const r of state.junk) await api(`/api/clip/${r.id}/bucket`, {bucket:'rejected'}); await refreshTrips(); renderJunk(); }
 
 // ---------------------------------------------------------------- export
@@ -549,7 +608,7 @@ async function doExport() {
 // ---------------------------------------------------------------- wiring
 document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => {
   document.querySelectorAll('[data-tab]').forEach(x => x.classList.toggle('on', x === b));
-  state.tab = b.dataset.tab; render(); });
+  state.tab = b.dataset.tab; if (state.tab !== 'junk') state.junkView = 'suggested'; render(); });
 document.querySelectorAll('[data-f]').forEach(b => b.onclick = () => {
   document.querySelectorAll('[data-f]').forEach(x => x.classList.toggle('on', x === b));
   state.filter = b.dataset.f; render(); });

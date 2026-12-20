@@ -169,6 +169,9 @@ def make_handler(app: App):
                         sql += " AND s.featured=1"
                     sql += " ORDER BY s.score DESC"
                     return self._json([dict(r) for r in con.execute(sql, args).fetchall()])
+                if p == "/api/rescued":
+                    trip = db.get_trip(con, q["trip"][0])
+                    return self._json(rescued(con, trip["id"]))
                 if p == "/api/triage":
                     trip = db.get_trip(con, q["trip"][0])
                     rows = con.execute("SELECT id, name, duration, camera, bucket, bucket_reason FROM clips "
@@ -255,6 +258,30 @@ def make_handler(app: App):
                         return self._json(dict(con.execute(
                             f"SELECT {SEG_COLS} FROM segments s JOIN clips c ON c.id=s.clip_id WHERE s.id=?",
                             (cur.lastrowid,)).fetchone()))
+                    m = re.match(r"^/api/clip/(\d+)/keep$", u.path)
+                    if m:   # keep a range of a clip that has no pick to hang it on (a rescued clip)
+                        cid = int(m.group(1))
+                        clip = con.execute("SELECT * FROM clips WHERE id=?", (cid,)).fetchone()
+                        if not clip:
+                            return self._json({"error": "no such clip"}, 404)
+                        a = round(max(0.0, float(data["start_s"])), 2)
+                        b = round(min(clip["duration"], float(data["end_s"])), 2)
+                        if b - a < 0.5:
+                            return self._json({"error": "a part needs at least half a second"}, 400)
+                        hits = con.execute("SELECT start_s, end_s FROM segments WHERE clip_id=? AND status!='rejected' "
+                                           "AND start_s < ? AND end_s > ? ORDER BY start_s", (cid, b, a)).fetchall()
+                        if hits and not data.get("force"):
+                            return self._json({"overlap": [[h["start_s"], h["end_s"]] for h in hits],
+                                               "error": "overlaps another pick"}, 409)
+                        cur = con.execute(
+                            "INSERT INTO segments(clip_id, start_s, end_s, score, why, featured, status, created_at)"
+                            " VALUES (?,?,?,0,?,0,'kept',?)", (cid, a, b, f"{USER_PART} (rescued from junk)", time.time()))
+                        db.log_decision(con, "rescued_keep", segment_id=cur.lastrowid, clip_id=cid,
+                                        payload={"start_s": a, "end_s": b})
+                        con.commit()
+                        return self._json(dict(con.execute(
+                            f"SELECT {SEG_COLS} FROM segments s JOIN clips c ON c.id=s.clip_id WHERE s.id=?",
+                            (cur.lastrowid,)).fetchone()))
                     m = re.match(r"^/api/segment/(\d+)/delete$", u.path)
                     if m:
                         seg = con.execute("SELECT * FROM segments WHERE id=?", (int(m.group(1)),)).fetchone()
@@ -284,8 +311,13 @@ def make_handler(app: App):
                         b = data.get("bucket")
                         if b not in ("rejected", "candidate_confirmed", "suggested_reject"):
                             return self._json({"error": "bad bucket"}, 400)
-                        con.execute("UPDATE clips SET bucket=? WHERE id=?", (b, cid))
-                        db.log_decision(con, "clip_bucket", clip_id=cid, payload={"bucket": b})
+                        con.execute("UPDATE clips SET bucket=?, rescued_at=CASE WHEN ?='candidate_confirmed' "
+                                    "THEN ? ELSE rescued_at END WHERE id=?", (b, b, time.time(), cid))
+                        dropped = 0
+                        if b == "rejected" and data.get("drop_parts"):   # sent back to junk: its kept parts go too
+                            dropped = con.execute("UPDATE segments SET status='rejected' WHERE clip_id=? "
+                                                  "AND status='kept'", (cid,)).rowcount
+                        db.log_decision(con, "clip_bucket", clip_id=cid, payload={"bucket": b, "dropped_parts": dropped})
                         con.commit()
                         return self._json({"ok": True})
                     if u.path == "/api/export":
@@ -299,6 +331,25 @@ def make_handler(app: App):
                 con.close()
 
     return H
+
+
+def rescued(con, trip_id: int) -> list[dict]:
+    """Clips the owner marked "not junk" (and ones sent back to junk afterwards), newest first, shaped like
+    picks covering the whole clip so the review player can show them."""
+    rows = con.execute(
+        "SELECT c.id clip_id, c.name clip_name, c.camera, c.duration clip_duration, c.has_audio, c.rotation_auto, "
+        "c.rotation_user, c.rotation_why, c.bucket, c.bucket_reason, c.rescued_at, "
+        "(SELECT COUNT(*) FROM segments s WHERE s.clip_id=c.id AND s.status='kept') kept_count "
+        "FROM clips c WHERE c.trip_id=? AND (c.bucket='candidate_confirmed' OR "
+        "(c.bucket='rejected' AND c.rescued_at IS NOT NULL)) ORDER BY c.rescued_at DESC, c.name", (trip_id,)).fetchall()
+    out = []
+    for r in rows:
+        d = dict(r)
+        d.update(id=f"r{r['clip_id']}", rescue=True, start_s=0.0, end_s=r["clip_duration"], score=0,
+                 why="Rescued from junk" + (f" (was: {r['bucket_reason']})" if r["bucket_reason"] else ""),
+                 status="back" if r["bucket"] == "rejected" else ("kept" if r["kept_count"] else "proposed"))
+        out.append(d)
+    return out
 
 
 LANE_KEYS = ("tel_accel_dev", "tel_speed", "motion", "audio_peak", "sharpness")

@@ -279,7 +279,8 @@ def _score_trip(con, home: Path, trip, settings, log=print) -> dict:
         scored.sort(reverse=True)
         prefix = f"{best}: " if len(acts) > 1 else ""
         for sc, a, b, pk in scored[: sg["max_per_clip"]]:
-            made.append((cid, a, b, sc, prefix + _why(pk, contrib, bonus, s)))
+            rescued = "rescued · " if clip_by_id[cid]["bucket"] == "candidate_confirmed" else ""
+            made.append((cid, a, b, sc, rescued + prefix + _why(pk, contrib, bonus, s)))
     if len(acts) > 1:
         log("judged as: " + ", ".join(f"{k} {v} clips" for k, v in judged.items()))
 

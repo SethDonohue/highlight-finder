@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.3.5 (2026-12-20)
+- Junk now has two parts: **Suggested junk** and **Not junk (N)**. Tapping "Not junk" on a clip moves it to Not junk, newest first, 10 at a time.
+- Not junk clips open in the same player as Highlights and play the whole clip, with all the controls (speed, sound, chart, drag handles, I/O and Shift/Option trimming).
+- Keep saves the range shown (the whole clip unless you trimmed it) as a kept pick for the rough cut. "+ Keep another part" adds more pieces. Reject sends the clip back to junk; if you had kept parts of it, it asks before dropping them. Reject again to rescue it once more.
+- Each row shows where it stands: To review, Kept N parts, or Back in junk.
+- When a trip is scored again, picks the program finds in a rescued clip start with "rescued ·".
+- Long pick titles no longer push the list wider than a phone screen.
+- Database: one new column on clips (when it was rescued), added automatically to existing indexes.
+
 ## v0.3.4 (2026-11-30)
 - Moving the start or end (dragging a handle or with the keys) now pauses on that exact frame and stays there, instead of jumping back to the start. Press play to carry on; from the end it plays the highlight from its start.
 
