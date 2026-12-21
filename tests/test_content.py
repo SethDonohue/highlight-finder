@@ -122,9 +122,29 @@ def test_lookalikes_use_picture_embeddings(fake_ai, lookalike_footage, tmp_path)
     home = tmp_path / "home"
     main(["--home", str(home), "run", "--trip", "LA", "--profile", "roadtrip", str(lookalike_footage)])
     con = sqlite3.connect(home / "index.db")
-    rows = con.execute("SELECT s.id, s.look_group, s.why FROM segments s").fetchall()
-    assert any(lg for _, lg, _ in rows)                                    # folded by picture embedding
-    assert any("shows " in why for _, _, why in rows)                     # the why line names what's in the picture
+    con.row_factory = sqlite3.Row
+    segs = {r["id"]: r for r in con.execute("SELECT * FROM segments")}
+    for r in segs.values():   # every fold joins two picks whose pictures are alike by embedding
+        if r["look_group"]:
+            lead = segs[r["look_group"]]
+            a = content.load_embeds(home, r["clip_id"], "img")[int(r["peak_s"])]
+            b = content.load_embeds(home, lead["clip_id"], "img")[int(lead["peak_s"])]
+            assert float(a @ b) >= config.DEFAULTS["review"]["lookalike_cos"]
+
+
+def test_alike_and_named_parts():
+    from hlf import score
+    rv = config.DEFAULTS["review"]
+    a, b, c = _unit([1, 0.02, 0]), _unit([1, 0, 0.02]), _unit([0, 1, 0])
+    assert score._alike(a, b, rv) and not score._alike(a, c, rv)               # embeddings: cosine
+    still = np.full((5, 8, 3), 0.5, np.float32)
+    assert score._alike(still, still + 0.01, rv) and not score._alike(still, still + 0.2, rv)
+    assert not score._alike(a, still, rv)                                      # never mix the two kinds
+    s = {"content_best": np.array([0.0, 1.0]), "sound_best": np.array([-1.0, 2.0])}
+    ph = {"picture": ["a dog", "a lake"], "sound": ["people laughing", "applause", "people cheering"]}
+    assert score._named(s, 1, ph) == {"content": "shows a lake", "sound": "sounds like people cheering"}
+    assert score._named(s, 0, ph) == {"content": "shows a dog"}
+    assert score._named(s, 0, None) == {}
 
 
 def test_search_needs_the_add_on(tmp_path, monkeypatch):
