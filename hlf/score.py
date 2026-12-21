@@ -154,6 +154,11 @@ def _score_trip(con, home: Path, trip, settings, log=print) -> dict:
         per_clip[c["id"]] = (s, p, has_tel)
 
     # ---------- pass 1: triage, dead stretches, a score per activity
+    opinions: dict = {}   # second opinions on picks about to be replaced, to carry over to the same moments
+    for r in con.execute("SELECT clip_id, start_s, end_s, vlm_rating, vlm_caption, caption FROM segments "
+                         "WHERE status='proposed' AND vlm_rating IS NOT NULL AND clip_id IN "
+                         "(SELECT id FROM clips WHERE trip_id=?)", (trip["id"],)):
+        opinions.setdefault(r["clip_id"], []).append(r)
     con.execute("DELETE FROM segments WHERE status='proposed' AND clip_id IN "
                 "(SELECT id FROM clips WHERE trip_id=?)", (trip["id"],))
     plans = {}
@@ -340,6 +345,14 @@ def _score_trip(con, home: Path, trip, settings, log=print) -> dict:
                 (cid, round(a, 2), round(b, 2), round(sc, 4), why, int(rank < sg["featured_per_day"]), now,
                  "strong" if strong else "maybe", round(peak, 2), round(a_pick, 3), ev_kind))
             count += 1
+            for o in opinions.get(cid, []):   # the same moment as before (mostly overlapping both ways)
+                ov = min(b, o["end_s"]) - max(a, o["start_s"])
+                if ov >= 0.6 * (b - a) and ov >= 0.6 * (o["end_s"] - o["start_s"]):
+                    con.execute("UPDATE segments SET vlm_rating=?, vlm_caption=?, caption=? WHERE id=?",
+                                (o["vlm_rating"], o["vlm_caption"],
+                                 o["caption"] if o["caption"] and o["caption"] != o["vlm_caption"] else o["vlm_caption"],
+                                 cur.lastrowid))
+                    break
             if view:
                 still = _still(home, cid, peak, plans[cid][2].get("img_embeds"))
                 if still is not None:

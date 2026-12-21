@@ -8,7 +8,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import __version__, analyze, config, content, db, export, media, score
+from . import __version__, analyze, config, content, db, export, media, opinion, score
 
 
 def _home(a) -> Path:
@@ -227,12 +227,30 @@ def cmd_ai(a):
     print(f"installed  {'yes' if content.available() else 'no (run: hlf ai install, about 2 GB)'}")
     print(f"switched   {'on' if content.enabled(st) else 'off'} (hlf set ai.enabled true|false --reason ...)")
     print(f"models     {content.IMAGE_MODEL} (pictures), {content.AUDIO_MODEL} (sounds)")
+    print(f"opinion    {'installed: ' + opinion.MODEL if opinion.available() else 'not installed' + ('' if opinion.supported() else ' (needs an Apple-chip Mac)') + ' (hlf opinion --install, about 3 GB)'}")
     con = db.connect(home)
     for t in con.execute("SELECT * FROM trips ORDER BY created_at DESC"):
         ids = [r["id"] for r in con.execute("SELECT id FROM clips WHERE trip_id=?", (t["id"],))]
         ready = sum(content.is_current(con, i) for i in ids)
         print(f"trip       {t['name']}: {ready} of {len(ids)} clips looked at and listened to"
               + ("" if ready == len(ids) else " (run: hlf run --trip ... to finish)"))
+
+
+def cmd_opinion(a):
+    home = _home(a)
+    if a.install:
+        sys.exit(0 if opinion.install() else 1)
+    if not a.trip:
+        sys.exit("Which trip? hlf opinion --trip NAME")
+    st = config.load(home)
+    if not opinion.enabled(st):
+        sys.exit("The second opinion needs a Mac with an Apple chip and MLX-VLM: hlf opinion --install"
+                 if not opinion.available() else "The second opinion is switched off (ai.second_opinion).")
+    con = db.connect(home)
+    trip = db.get_trip(con, a.trip)
+    r = opinion.run(con, home, trip, st, per_day=a.per_day, redo=a.redo)
+    print(f"Second opinion: {r['rated']} picks rated" + (f", {r['failed']} couldn't be read" if r["failed"] else "")
+          + ". Ratings nudge the order of picks; captions become titles unless you wrote one.")
 
 
 def cmd_search(a):
@@ -331,6 +349,10 @@ def main(argv=None):
     s = sub.add_parser("guide", help="guided mode (same as running `hlf` alone)"); s.set_defaults(f=cmd_guide)
     s = sub.add_parser("ai", help="picture and sound add-on: install it (about 2 GB) or see its status")
     s.add_argument("action", choices=["install", "status"]); s.set_defaults(f=cmd_ai)
+    s = sub.add_parser("opinion", help="second opinion on each day's best picks from a local model (Apple-chip Macs)")
+    trip_arg(s, required=False); s.add_argument("--install", action="store_true", help="install MLX-VLM and the model (about 3 GB)")
+    s.add_argument("--per-day", type=int, dest="per_day"); s.add_argument("--redo", action="store_true")
+    s.set_defaults(f=cmd_opinion)
     s = sub.add_parser("search", help="find moments by description (needs the add-on)")
     trip_arg(s); s.add_argument("query"); s.add_argument("--sound", action="store_true", help="search the sound")
     s.add_argument("--limit", type=int, default=20); s.add_argument("--json", action="store_true")

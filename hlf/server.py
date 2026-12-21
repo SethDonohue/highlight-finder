@@ -181,7 +181,8 @@ def make_handler(app: App):
                     for r in rows:
                         ch = chap.get(r["clip_id"], {})
                         r["chapter"], r["chapter_label"], r["t"] = ch.get("chapter"), ch.get("label"), ch.get("t")
-                    return self._json(review.order(rows, q.get("order", ["best"])[0]))
+                    return self._json(review.order(rows, q.get("order", ["best"])[0],
+                                                   settings["review"].get("opinion_weight", 0.02)))
                 if p == "/api/review-settings":
                     st = config.load(app.home)
                     return self._json({**st["review"], "abs_bar": st["absolute"]["bar"], "reasons": review.REJECT_REASONS})

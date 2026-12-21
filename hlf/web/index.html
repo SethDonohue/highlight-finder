@@ -387,7 +387,7 @@ function renderList() {
     <div class="item ${s.status === 'back' ? 'rejected' : s.status} ${i === state.cur ? 'cur' : ''} ${s._follower ? 'similar' : ''}" onclick="select(${i}, true)">
       <img loading="lazy" src="${thumb(s)}" alt="" style="${rotOf(s) ? `transform:rotate(${rotOf(s)}deg)${rotOf(s) % 180 ? ' scale(.56)' : ''}` : ''}">
       <div><div class="t">${esc(s.caption || s.why || 'Moment')}</div>
-        <div class="m">${esc(s.clip_name)} · ${fmt(s.start_s)}–${fmt(s.end_s)} ${badge(s)}${s.similar ? `<button class="sim" onclick="toggleSimilar(${s.id}, event)" title="Picks that look just like this one">${state.expanded.has(s.id) ? '− hide similar' : '+' + s.similar + ' similar'}</button>` : ''}${s._follower ? ' <span class="badge todo">looks like the one above</span>' : ''}</div></div>
+        <div class="m">${esc(s.clip_name)} · ${fmt(s.start_s)}–${fmt(s.end_s)}${s.vlm_rating != null ? ` · ${Math.round(s.vlm_rating)}/10` : ''} ${badge(s)}${s.similar ? `<button class="sim" onclick="toggleSimilar(${s.id}, event)" title="Picks that look just like this one">${state.expanded.has(s.id) ? '− hide similar' : '+' + s.similar + ' similar'}</button>` : ''}${s._follower ? ' <span class="badge todo">looks like the one above</span>' : ''}</div></div>
     </div>`; }).join('');
 }
 async function select(i, scroll) {
@@ -424,6 +424,7 @@ function renderInfo() {
     ${s.caption && s.why ? `<div class="meta">${esc(s.why)}</div>` : ''}
     ${own(s) ? '' : `<div class="meta">${s.strength === 'strong' ? 'Strong pick' : 'Maybe'}${s.strength !== 'strong' && s.abs_score != null && state.rv.abs_bar != null && s.abs_score < state.rv.abs_bar ? ' (below the fixed bar)' : ''}${s.similar ? ` · ${s.similar} look-alike${s.similar > 1 ? 's' : ''} folded under it` : ''}${s.chapter_label ? ' · ' + esc(s.chapter_label) : ''}</div>`}
     ${s.claude_note ? `<div class="claude">Claude: ${esc(s.claude_note)}</div>` : ''}
+    ${s.vlm_rating != null ? `<div class="claude">Second opinion: ${Math.round(s.vlm_rating)}/10${s.vlm_caption ? ' · ' + esc(s.vlm_caption) : ''}</div>` : ''}
     <div class="note-line" id="rotnote"></div>
     <canvas id="chart"></canvas>
     <div id="stripbox"></div>

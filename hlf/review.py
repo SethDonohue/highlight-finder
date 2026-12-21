@@ -148,8 +148,12 @@ def decorate(rows: list[dict], home: Path, settings) -> list[dict]:
     return rows
 
 
-def order(rows: list[dict], how: str) -> list[dict]:
+def order(rows: list[dict], how: str, opinion_weight: float = 0.02) -> list[dict]:
     if how == "story":
         return sorted(rows, key=lambda r: (r.get("chapter", 1e9), r.get("t") or "~", r.get("clip_name") or "",
                                            r["start_s"]))
-    return sorted(rows, key=lambda r: (r.get("strength") != "strong", -(r.get("score") or 0)))
+
+    def nudged(r):   # a second opinion (1-10) breaks near-ties; 5.5 is neutral
+        v = r.get("vlm_rating")
+        return (r.get("score") or 0) + (opinion_weight * (v - 5.5) if v is not None else 0.0)
+    return sorted(rows, key=lambda r: (r.get("strength") != "strong", -nudged(r)))

@@ -98,7 +98,7 @@ def test_new_trip_start_to_finish(footage, tmp_path):
         "",                       # Start? Y
         "3",                      # next steps: rough cut (nothing kept yet)
         "4",                      # final cut: coming later
-        "6",                      # back to main menu
+        "7",                      # back to main menu
         "q",
     ])
     assert "Footage folder (required)" in text and "This one is required" in text
@@ -143,7 +143,7 @@ def test_phone_review_uses_lan(footage, tmp_path):
     home = tmp_path / "home"
     main(["--home", str(home), "run", "--trip", "Moab", "--profile", "mtb", str(footage)])
     served = []
-    session(home, ["2", "2", "6", "q"], serve=lambda h, port, lan: served.append(lan), open_url=lambda u: None)
+    session(home, ["2", "2", "7", "q"], serve=lambda h, port, lan: served.append(lan), open_url=lambda u: None)
     assert served == [True]
 
 
@@ -166,7 +166,7 @@ def test_pause_and_continue(footage, tmp_path, monkeypatch):
     assert con.execute("SELECT COUNT(*) FROM clips WHERE bucket='pending'").fetchone()[0] > 0
 
     monkeypatch.setattr(analyze, "run_signals", real)
-    text = session(home, ["2", "6", "q"])
+    text = session(home, ["2", "7", "q"])
     assert "1 of 4 clips read" in text            # shown on the menu before continuing
     assert "✓ Reading clips" in text and "4 of 4 read" in text
     assert con.execute("SELECT COUNT(*) FROM clips WHERE bucket='pending'").fetchone()[0] == 0
@@ -184,7 +184,7 @@ def test_moved_drive_is_found_again(footage, tmp_path):
     moved = tmp_path / "renamed-drive" / "Moab"
     moved.parent.mkdir()
     copy.rename(moved)
-    text = session(home, ["2", "2", str(moved), "6", "q"])
+    text = session(home, ["2", "2", str(moved), "7", "q"])
     assert "can't be found" in text and "Is the drive plugged in?" in text
     paths = [Path(p) for (p,) in con.execute("SELECT path FROM source_files")]
     assert all(p.is_relative_to(moved) for p in paths)
@@ -262,7 +262,7 @@ def test_new_trip_with_arrow_keys(footage, tmp_path):
               "enter",                            # most like: travel (default)
               "enter",                            # checklist again, kayaking ticked: done
               "enter",                            # Start? Yes
-              "6", "q"])
+              "7", "q"])
     assert "Space tick" in text and "Added kayaking (starts like travel)" in text
     assert "Activity:  roadtrip + offroad + kayaking" in text
     assert "✓ Scoring" in text

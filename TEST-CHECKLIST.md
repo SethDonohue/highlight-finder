@@ -1,4 +1,4 @@
-# Mac test checklist (v0.6.0)
+# Mac test checklist (v0.7.0)
 
 **Install (one line)**
 - [ ] Paste in Terminal: `curl -fsSL https://raw.githubusercontent.com/SethDonohue/highlight-finder/main/install.sh | bash`
@@ -12,6 +12,15 @@
 - [ ] Try Enter on the folder question (says it's required), `?` (more help) and `b` (goes back)
 - [ ] Trip name default makes sense (not "DCIM" or "100GOPRO"); activity accepts a number or a name
 - [ ] The summary shows free space and a `hlf run ...` command; Enter starts it
+
+**Second opinion (new in v0.7.0)**
+- [ ] `hlf` → Continue a trip → Next steps shows "6 Get a second opinion on the top picks" and "7 Back"
+- [ ] Choose 6 and say yes to install: MLX-VLM and the model download (about 3 GB)
+- [ ] It rates picks one by one ("[3/50] GX010123 12-30s: 8/10 · rider drops into a steep chute"); Ctrl-C stops and keeps what's done
+- [ ] Review page: rated picks show "8/10" in the list and "Second opinion: 8/10 · caption" under the pick; captions are titles
+- [ ] Are the ratings and captions sensible? Note any that are clearly wrong (this decides whether to keep it)
+- [ ] Write your own caption on one (`hlf note --segment ID --caption ...`), run Continue a trip: your caption stays
+- [ ] `hlf opinion --trip NAME` again: "0 picks rated" (nothing left); `--redo` rates again
 
 **Picture and sound add-on (new in v0.6.0)**
 - [ ] `hlf ai install`: installs packages, downloads two models (about 2 GB), ends with "Models run on: mps"

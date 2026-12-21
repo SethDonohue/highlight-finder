@@ -69,7 +69,9 @@ CREATE TABLE IF NOT EXISTS segments (
   reject_reason TEXT,                 -- boring|shaky|duplicate|framing|wrong_activity
   abs_score REAL,                     -- strength on fixed scales (see settings "absolute")
   event TEXT,                         -- jump|crash|stop|burst|top_speed|pulled_over|settle
-  look_group INTEGER                  -- the best pick it looks like (folded under it in review)
+  look_group INTEGER,                 -- the best pick it looks like (folded under it in review)
+  vlm_rating REAL,                    -- second opinion (local vision-language model): 1-10
+  vlm_caption TEXT
 );
 CREATE TABLE IF NOT EXISTS decisions (
   id INTEGER PRIMARY KEY,
@@ -104,6 +106,8 @@ ADDED_COLUMNS = [
     ("segments", "abs_score", "REAL"),
     ("segments", "event", "TEXT"),
     ("segments", "look_group", "INTEGER"),
+    ("segments", "vlm_rating", "REAL"),
+    ("segments", "vlm_caption", "TEXT"),
 ]
 
 

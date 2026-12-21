@@ -869,7 +869,8 @@ class Guide:
                 ("3", "Make the Resolve rough cut", True),
                 ("4", "Make the final cut   (coming in a later version)", True),
                 ("5", "Add more footage to this trip", True),
-                ("6", "Back to the main menu", True),
+                ("6", "Get a second opinion on the top picks   (Apple-chip Macs)", True),
+                ("7", "Back to the main menu", True),
             ])
             try:
                 if choice == "1":
@@ -885,6 +886,8 @@ class Guide:
                                         check=check_folders(self.home))
                     self.process(trip, paths)
                     return
+                elif choice == "6":
+                    self.second_opinion(trip)
                 else:
                     return
             except Back:
@@ -933,6 +936,32 @@ class Guide:
         if sys.platform == "darwin" or self._reveal:
             if ui.yes("Show it in Finder?", default=True):
                 (self._reveal or (lambda p: subprocess.run(["open", "-R", str(p)], check=False)))(r["timeline"])
+
+    def second_opinion(self, trip) -> None:
+        from . import opinion
+        ui = self.ui
+        ui.say()
+        ui.say(ui.b("Second opinion"))
+        ui.say("  A local AI model looks at 3 stills from each day's best picks, rates each 1-10 as a highlight")
+        ui.say("  and writes a short caption. Ratings only nudge the order; you still decide. Runs on this Mac.")
+        if not opinion.supported():
+            ui.say("  It needs a Mac with an Apple chip (M1 or newer).")
+            return
+        if not opinion.available():
+            ui.say("  Not installed yet: MLX-VLM and the Qwen2.5-VL model, about 3 GB (free for personal use).")
+            if not ui.yes("Install it now?", False):
+                return
+            if not opinion.install(log=ui.say):
+                return
+        settings = config.load(self.home)
+        per_day = settings["ai"].get("opinion_per_day", 50)
+        ui.say(f"  Rating up to {per_day} picks per day (a few seconds each). Ctrl-C stops; it carries on next time.")
+        try:
+            r = opinion.run(self.con, self.home, trip, settings, log=ui.say)
+        except KeyboardInterrupt:
+            ui.say("  Stopped. Ratings so far are saved.")
+            return
+        ui.say(f"  Done: {r['rated']} rated. Open the review: ratings show under each pick.")
 
     def final_cut_info(self) -> None:
         ui = self.ui

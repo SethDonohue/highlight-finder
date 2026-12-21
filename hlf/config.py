@@ -116,9 +116,14 @@ DEFAULTS: dict = {
         "skim_speed": 1.5,
         "lookalike_dist": 0.05,   # scenery picks this alike (0-1, small stills) are folded under the best one
         "lookalike_cos": 0.93,    # with the picture add-on: this similar (0-1) counts as a look-alike
+        "opinion_weight": 0.02,   # how much a second-opinion rating (1-10) moves a pick in the order: a tie-breaker
     },
     # Picture and sound add-on (`hlf ai install`). Phrases are plain descriptions; edit them freely, nothing is re-read.
-    "ai": {"enabled": True},
+    "ai": {
+        "enabled": True,          # picture and sound add-on, when installed
+        "second_opinion": True,   # second opinion on the top picks, when installed (`hlf opinion --install`)
+        "opinion_per_day": 50,    # how many of each day's best picks get one
+    },
     "content": {
         "picture": {
             "common": ["people smiling", "a group of friends", "a dog", "a beautiful mountain view", "a sunset",

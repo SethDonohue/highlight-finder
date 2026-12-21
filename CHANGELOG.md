@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.7.0 (2026-12-20)
+A second opinion on the top picks, from a vision-language model running on the Mac (Apple chips only).
+- **Install:** `hlf opinion --install` (or guided mode: a trip's Next steps → "Get a second opinion on the top picks") adds MLX-VLM and Qwen2.5-VL 3B (4-bit, about 3 GB; free for personal, non-commercial use under Qwen's research license).
+- **What it does:** looks at 3 stills from each of each day's best 50 picks (setting `ai.opinion_per_day`), rates each 1–10 as a highlight and writes a short caption. Resumable: stop with Ctrl-C and it carries on next time; `--redo` rates again.
+- **How it's used:** the rating only nudges the order (a tie-breaker within Strong and within Maybe, `review.opinion_weight`); it never keeps or rejects anything. The caption becomes the pick's title unless you've written one. The review page shows "Second opinion: 8/10 · caption" under the pick and "8/10" in the list.
+- Ratings and captions carry over when a trip is re-scored, to the same moments.
+- `hlf ai status` also says whether the second opinion is installed.
+- Guided mode: Next steps now has "6 Get a second opinion"; "Back to the main menu" moved to 7.
+- Database: two new columns on picks (rating, caption), added automatically.
+
 ## v0.6.0 (2026-12-20)
 The optional picture and sound add-on: free models that run on the Mac, nothing uploaded.
 - **Install:** `hlf ai install` (or Setup in guided mode) adds PyTorch, Hugging Face Transformers and two models: SigLIP for pictures (about 800 MB) and CLAP for sounds (about 600 MB). `hlf ai status` shows what's ready. Without it, everything works as before and scores don't change.
