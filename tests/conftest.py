@@ -1,6 +1,9 @@
 """Shared made-up footage for the tests. Needs ffmpeg. No real footage ever goes in this repo."""
+import os
 import subprocess
 from pathlib import Path
+
+os.environ.setdefault("HLF_AI", "0")   # the picture and sound add-on is tested with stand-in models only
 
 import pytest
 

@@ -19,7 +19,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import config, db, export, review
+from . import config, content, db, export, review
 
 WEB = Path(__file__).parent / "web"
 
@@ -40,6 +40,12 @@ class App:
         self.home = home
         self.token = token
         self.lock = threading.Lock()
+        self.models = None          # the picture and sound add-on's models, loaded on the first search
+
+    def ai_models(self):
+        if self.models is None:
+            self.models = content.Models(log=lambda *_: None)
+        return self.models
 
     def con(self):
         return db.connect(self.home)
@@ -179,6 +185,45 @@ def make_handler(app: App):
                 if p == "/api/review-settings":
                     st = config.load(app.home)
                     return self._json({**st["review"], "abs_bar": st["absolute"]["bar"], "reasons": review.REJECT_REASONS})
+                if p == "/api/ai":
+                    st = config.load(app.home)
+                    trip = db.get_trip(con, q["trip"][0]) if q.get("trip") else None
+                    clips = con.execute("SELECT id FROM clips WHERE trip_id=?", (trip["id"],)).fetchall() if trip else []
+                    return self._json({"installed": content.available(), "enabled": content.enabled(st),
+                                       "clips": len(clips),
+                                       "ready": sum(content.is_current(con, c["id"]) for c in clips)})
+                if p == "/api/search":
+                    st = config.load(app.home)
+                    if not content.enabled(st):
+                        return self._json({"error": "Search needs the picture and sound add-on: run `hlf ai install`, "
+                                                    "then Continue a trip.", "setup": True}, 400)
+                    trip = db.get_trip(con, q["trip"][0])
+                    text = (q.get("q", [""])[0] or "").strip()[:200]
+                    kind = "aud" if q.get("kind", ["picture"])[0] == "sound" else "img"
+                    if not text:
+                        return self._json([])
+                    lib = content.Phrases(app.home, app.ai_models)
+                    try:
+                        vec = lib.get(kind, [f"a photo of {text}" if kind == "img" else text])[0]
+                    except Exception as e:
+                        return self._json({"error": f"The add-on couldn't load its models: {e}"}, 500)
+                    clips = con.execute("SELECT * FROM clips WHERE trip_id=? AND bucket!='rejected'",
+                                        (trip["id"],)).fetchall()
+                    by_id = {c["id"]: c for c in clips}
+                    out = []
+                    for h in content.search(app.home, clips, vec, kind):
+                        c, t = by_id[h["clip_id"]], h["t"]
+                        a, b = max(0.0, t - 3.0), min(c["duration"], t + 5.0)
+                        pick = con.execute("SELECT id, status FROM segments WHERE clip_id=? AND start_s < ? AND end_s > ? "
+                                           "ORDER BY status='kept' DESC LIMIT 1", (c["id"], b, a)).fetchone()
+                        out.append({"id": f"f{c['id']}_{t}", "found": True, "clip_id": c["id"], "clip_name": c["name"],
+                                    "camera": c["camera"], "clip_duration": c["duration"], "has_audio": c["has_audio"],
+                                    "rotation_auto": c["rotation_auto"], "rotation_user": c["rotation_user"],
+                                    "rotation_why": c["rotation_why"], "creation_time": c["creation_time"],
+                                    "start_s": a, "end_s": b, "peak_s": t + 0.5, "score": h["sim"], "status": "proposed",
+                                    "why": f"{'Sounds' if kind == 'aud' else 'Looks'} like “{text}”",
+                                    "in_pick": dict(pick) if pick else None})
+                    return self._json(out)
                 if p == "/api/rescued":
                     trip = db.get_trip(con, q["trip"][0])
                     return self._json(rescued(con, trip["id"]))
@@ -316,11 +361,13 @@ def make_handler(app: App):
                         if hits and not data.get("force"):
                             return self._json({"overlap": [[h["start_s"], h["end_s"]] for h in hits],
                                                "error": "overlaps another pick"}, 409)
+                        label = str(data.get("label") or "rescued from junk")[:120]
                         cur = con.execute(
                             "INSERT INTO segments(clip_id, start_s, end_s, score, why, featured, status, created_at)"
-                            " VALUES (?,?,?,0,?,0,'kept',?)", (cid, a, b, f"{USER_PART} (rescued from junk)", time.time()))
-                        db.log_decision(con, "rescued_keep", segment_id=cur.lastrowid, clip_id=cid,
-                                        payload={"start_s": a, "end_s": b})
+                            " VALUES (?,?,?,0,?,0,'kept',?)", (cid, a, b, f"{USER_PART} ({label})", time.time()))
+                        db.log_decision(con, "search_keep" if data.get("label") else "rescued_keep",
+                                        segment_id=cur.lastrowid, clip_id=cid,
+                                        payload={"start_s": a, "end_s": b, "label": label})
                         con.commit()
                         return self._json(dict(con.execute(
                             f"SELECT {SEG_COLS} FROM segments s JOIN clips c ON c.id=s.clip_id WHERE s.id=?",

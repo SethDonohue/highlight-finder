@@ -1,3 +1,3 @@
 """Highlight Finder: find the best moments in trip footage; you make the final call."""
 
-__version__ = "0.5.0"
+__version__ = "0.6.0"

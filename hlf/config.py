@@ -26,6 +26,7 @@ COMPONENTS = {
     "rough": "rough terrain (fast vibration, GoPro)",
     "winding": "winding road or trail (GPS turns, GoPro)",
     "viewpoint": "high viewpoint for the trip, or stopped after moving (GoPro GPS)",
+    "content": "what's in the picture matches the activity (needs the picture and sound add-on)",
 }
 
 
@@ -36,22 +37,25 @@ def _w(**kw) -> dict:
 
 # Weights per activity. A trip can have several; each clip is judged by the one that fits it best.
 # Weights are redistributed over the signals a clip actually has (phones have no GoPro sensors).
+# "content" only counts when the picture and sound add-on is on; without it, weights spread over the rest as before.
 _ACTION = dict(telemetry=35, visual_motion=15, look=10, sound=10, scenery=10, novelty=5, viewpoint=5,
-               rough=5, winding=5)
-_SNOW = dict(telemetry=35, visual_motion=15, look=10, sound=10, scenery=15, novelty=5, viewpoint=5, winding=5)
+               rough=5, winding=5, content=15)
+_SNOW = dict(telemetry=35, visual_motion=15, look=10, sound=10, scenery=15, novelty=5, viewpoint=5, winding=5,
+             content=15)
 
 DEFAULTS: dict = {
     "profiles": {
         "mtb": _w(**_ACTION),
         "snowboard": _w(**_SNOW),
         "skiing": _w(**_SNOW),
-        "roadtrip": _w(scenery=35, novelty=25, steady=15, look=10, viewpoint=10, winding=5),
-        "offroad": _w(rough=25, scenery=20, winding=15, telemetry=15, novelty=10, look=5, viewpoint=5, sound=5),
-        "hiking": _w(scenery=35, viewpoint=20, steady=15, novelty=15, look=10, sound=5),
-        "water": _w(scenery=30, sound=20, visual_motion=20, look=15, novelty=10, telemetry=5),
-        "city": _w(novelty=30, sound=25, visual_motion=20, look=15, scenery=10),
-        "pickleball": _w(visual_motion=35, sound=30, telemetry=15, look=15, scenery=5),
-        "travel": _w(scenery=25, look=20, sound=20, novelty=15, visual_motion=10, steady=5, viewpoint=5),
+        "roadtrip": _w(scenery=35, novelty=25, steady=15, look=10, viewpoint=10, winding=5, content=20),
+        "offroad": _w(rough=25, scenery=20, winding=15, telemetry=15, novelty=10, look=5, viewpoint=5, sound=5,
+                      content=15),
+        "hiking": _w(scenery=35, viewpoint=20, steady=15, novelty=15, look=10, sound=5, content=20),
+        "water": _w(scenery=30, sound=20, visual_motion=20, look=15, novelty=10, telemetry=5, content=20),
+        "city": _w(novelty=30, sound=25, visual_motion=20, look=15, scenery=10, content=25),
+        "pickleball": _w(visual_motion=35, sound=30, telemetry=15, look=15, scenery=5, content=10),
+        "travel": _w(scenery=25, look=20, sound=20, novelty=15, visual_motion=10, steady=5, viewpoint=5, content=25),
     },
     "profile_notes": {
         "mtb": "mountain biking: GoPro motion, jumps, speed; some scenery",
@@ -92,6 +96,7 @@ DEFAULTS: dict = {
         "subject": [2.5, 12],       # change in the picture after lining frames up (0-255)
         "novelty": [0.04, 0.16],
         "rough_g": [0.08, 0.35],
+        "content_prob": [0.02, 0.2],  # picture add-on: how likely the best wanted phrase is
     },
     # Named moments, ranked above general intensity (GoPro sensors; "camera settles" for any camera)
     "events": {
@@ -110,6 +115,31 @@ DEFAULTS: dict = {
         "skim_s": 3.5,            # skim mode plays this much around each pick's best second
         "skim_speed": 1.5,
         "lookalike_dist": 0.05,   # scenery picks this alike (0-1, small stills) are folded under the best one
+        "lookalike_cos": 0.93,    # with the picture add-on: this similar (0-1) counts as a look-alike
+    },
+    # Picture and sound add-on (`hlf ai install`). Phrases are plain descriptions; edit them freely, nothing is re-read.
+    "ai": {"enabled": True},
+    "content": {
+        "picture": {
+            "common": ["people smiling", "a group of friends", "a dog", "a beautiful mountain view", "a sunset",
+                       "a lake", "a waterfall", "wildlife"],
+            "mtb": ["a mountain biker jumping", "a person riding a mountain bike on a forest trail",
+                    "a mountain bike trail through trees"],
+            "snowboard": ["a snowboarder in the air", "a snowboarder carving down a ski slope", "snowy mountains"],
+            "skiing": ["a skier in the air", "a skier on a ski slope", "snowy mountains"],
+            "roadtrip": ["a scenic road through mountains", "a winding road", "a coastal road", "a desert highway"],
+            "offroad": ["a truck driving off-road on a dirt trail", "a rocky trail", "a vehicle crossing a river"],
+            "hiking": ["a hiking trail with a view", "a mountain summit", "hikers on a trail"],
+            "water": ["kayaking on a lake", "a boat on the water", "people swimming", "waves on a beach"],
+            "city": ["a busy city street", "a city skyline", "a street market"],
+            "pickleball": ["people playing pickleball", "a pickleball rally at the net"],
+            "travel": ["a famous landmark", "people enjoying a meal together", "a pretty old town"],
+        },
+        "picture_avoid": ["the inside of a car", "a car dashboard", "the ground", "a blurry photo", "a dark photo",
+                          "the inside of a pocket", "a ceiling", "an empty parking lot"],
+        "sound": ["people laughing", "people cheering", "people shouting with excitement", "applause",
+                  "a dog barking", "an engine revving", "a splash of water", "people talking excitedly"],
+        "sound_avoid": ["wind noise", "road noise inside a car", "silence", "a steady background hum", "rain"],
     },
     "airtime": {"low_g": 0.35, "min_s": 0.3},
     "bonus": {"hilight": 0.4, "hilight_window_s": 5},

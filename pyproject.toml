@@ -13,6 +13,10 @@ dependencies = [
   "opentimelineio>=0.17",
 ]
 
+[project.optional-dependencies]
+# The picture and sound add-on (`hlf ai install` does this for you, then downloads the two models).
+ai = ["torch>=2.2", "transformers>=4.44", "sentencepiece", "protobuf"]
+
 [project.scripts]
 hlf = "hlf.cli:main"
 

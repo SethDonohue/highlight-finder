@@ -955,6 +955,15 @@ class Guide:
             pass
         ui.say(f"  Settings: `hlf settings` shows them; `hlf set KEY VALUE --reason ...` changes one (logged).")
         ui.say("  Update to the newest version: run the install line from the README again.")
+        from . import content
+        if content.available():
+            ui.say("  ✓ Picture and sound add-on: installed (`hlf ai status` for details)")
+        else:
+            ui.say("  · Picture and sound add-on: not installed. It recognizes views, people, dogs, water, snow,")
+            ui.say("    cheering and laughter, and adds a Search tab. Free, runs on this Mac, about 2 GB.")
+            if ui.yes("Install it now?", False):
+                content.install(log=ui.say)
+                ui.say("  Then choose Continue a trip so each clip is looked at and listened to.")
 
 
 def checks() -> list[tuple[str, bool, str]]:

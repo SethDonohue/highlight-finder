@@ -156,6 +156,10 @@
   .reasonbar span { font-size:13px; color:var(--muted); padding:0 6px; }
   .reasonbar button { min-height:40px; padding:4px 10px; font-size:13px; background:var(--s2); }
   .item.similar { margin-left:22px; }
+  .searchbar { display:flex; gap:8px; margin-bottom:12px; flex-wrap:wrap; }
+  .searchbar input { flex:1; min-width:200px; }
+  .searchbar .seg button { min-height:36px; }
+  .hint { color:var(--muted); font-size:13px; margin:0 2px 12px; }
   .sim { min-height:32px; padding:2px 10px; font-size:12px; margin-left:6px; border-radius:999px; }
   .reasonbar.show + .toast { bottom:calc(var(--bar) + 128px + env(safe-area-inset-bottom)); }
 </style>
@@ -167,6 +171,7 @@
     <div class="seg" id="tabs">
       <button data-tab="hl" class="on">Highlights</button>
       <button data-tab="junk">Junk</button>
+      <button data-tab="search">Search</button>
       <button data-tab="export">Export</button>
     </div>
   </div>
@@ -207,6 +212,7 @@ const api = (p, body) => fetch(p, body ? {method:'POST', headers:{'Content-Type'
 const fmt = s => { s = Math.max(0, s || 0); const m = Math.floor(s/60); return m + ':' + String((s%60).toFixed(1)).padStart(4,'0'); };
 function esc(s){ return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 const cur = () => state.items[state.cur];
+const own = s => !!(s && (s.rescue || s.found));   // a stretch of video you're looking at, not one of the program's picks
 const isPart = s => (s.why || '').startsWith('Added by you');
 const thumb = s => `/media/frame/${s.clip_id}/${Math.floor((s.start_s + s.end_s) / 2) + 1}.jpg`;
 
@@ -224,7 +230,7 @@ function stats() {
   $('#stats').textContent = `${t.activities} · ${t.clips} clips · ${len} · ${t.segments} picks · ${t.kept} kept · ${t.junk} possible junk`;
 }
 async function refreshTrips(){ state.trips = await api('/api/trips'); stats(); }
-const playerView = () => state.tab === 'hl' || (state.tab === 'junk' && state.junkView === 'rescued');
+const playerView = () => state.tab === 'hl' || state.tab === 'search' || (state.tab === 'junk' && state.junkView === 'rescued');
 async function render() {
   stats();
   $('#filters').style.display = state.tab === 'hl' ? '' : 'none';
@@ -232,6 +238,7 @@ async function render() {
   const v = $('#player'); if (v) v.pause();
   if (state.tab === 'hl') return renderHighlights();
   if (state.tab === 'junk') return state.junkView === 'rescued' ? renderRescued() : renderJunk();
+  if (state.tab === 'search') return renderSearch();
   return renderExport();
 }
 
@@ -246,6 +253,43 @@ async function renderRescued() {   // clips you marked "not junk", played whole 
   buildPlayer(items, junkTabs() + `<div class="meta" style="margin:0 2px 12px">Clips you marked “Not junk”, newest first. Each plays whole: trim it (handles, I/O) and Keep, add more parts, or Reject to send it back to junk.</div>`,
     junkTabs() + '<div class="empty">No rescued clips yet. Tap “Not junk” on a suggested junk clip and it shows up here to review.</div>');
 }
+// ---------------------------------------------------------------- search (picture and sound add-on)
+async function renderSearch() {
+  const ai = await api(`/api/ai?trip=${encodeURIComponent(state.trip)}`);
+  const kind = state.qKind || 'picture';
+  const head = `<form class="searchbar" onsubmit="event.preventDefault(); state.q = $('#q').value.trim(); renderSearch()">
+      <input id="q" placeholder="Describe a moment: sunset over a lake, dog on the trail" value="${esc(state.q || '')}" autocomplete="off">
+      <div class="seg"><button type="button" class="${kind === 'picture' ? 'on' : ''}" onclick="state.qKind='picture'; renderSearch()">Picture</button>
+        <button type="button" class="${kind === 'sound' ? 'on' : ''}" onclick="state.qKind='sound'; renderSearch()">Sound</button></div>
+      <button class="on">Search</button></form>`;
+  if (!ai.enabled) {
+    $('#bar').classList.add('hidden');
+    $('#main').innerHTML = `<div class="empty">Search needs the picture and sound add-on (free, runs on this Mac, about 2 GB).<br><br>
+      In Terminal: <code>hlf ai install</code><br>then run <b>Continue a trip</b> so each clip is looked at and listened to.</div>`;
+    return;
+  }
+  const note = ai.ready < ai.clips ? `<div class="hint">${ai.ready} of ${ai.clips} clips are ready to search. Run Continue a trip for the rest.</div>` : '';
+  if (!state.q) { $('#bar').classList.add('hidden'); $('#main').innerHTML = head + note +
+      `<div class="hint">Finds moments in every clip of this trip, including ones the program didn't pick. Picture: what you'd see. Sound: what you'd hear (people cheering, a dog barking).</div>`; return; }
+  const items = await api(`/api/search?trip=${encodeURIComponent(state.trip)}&q=${encodeURIComponent(state.q)}&kind=${kind}`);
+  if (!Array.isArray(items)) { $('#bar').classList.add('hidden'); $('#main').innerHTML = head + `<div class="empty">${esc(items.error || 'Search failed')}</div>`; return; }
+  buildPlayer(items, head + note + `<div class="hint">Best matches first. Keep saves the moment as a kept pick (trim it first if you like); Reject just skips it.</div>`,
+    head + note + '<div class="empty">Nothing matched.</div>');
+}
+async function decideFound(status) {
+  const s = cur();
+  if (status === 'kept' && s.status !== 'kept') {
+    let r = await api(`/api/clip/${s.clip_id}/keep`, {start_s: s.start_s, end_s: s.end_s, label: `search: ${state.q}`});
+    if (r.overlap) {
+      if (!confirm(`This overlaps a pick (${r.overlap.map(o => fmt(o[0]) + '–' + fmt(o[1])).join(', ')}). Keep it anyway?`)) return;
+      r = await api(`/api/clip/${s.clip_id}/keep`, {start_s: s.start_s, end_s: s.end_s, label: `search: ${state.q}`, force: true});
+    }
+    if (r.error) return alert(r.error);
+    s.status = 'kept'; toast(`Kept ${fmt(s.start_s)}–${fmt(s.end_s)}`); refreshTrips();
+  } else if (status === 'rejected') s.status = s.status === 'rejected' ? 'proposed' : 'rejected';   // skipped; nothing is saved
+  if (state.cur < state.items.length - 1) select(state.cur + 1, false); else { renderInfo(); renderList(); loadParts(); }
+}
+
 function foldItems(all) {   // look-alike picks sit under the best one, shown when you tap "+N similar"
   const present = new Set(all.map(x => x.id)), kids = {};
   all.forEach(x => { x._follower = false; if (x.look_group && present.has(x.look_group)) (kids[x.look_group] ||= []).push(x); });
@@ -320,7 +364,7 @@ function setPage(p) {
 }
 function listHead(i) {   // a section header before item i, when a section starts there (or at the top of a page)
   const s = state.items[i], top = i === state.page * PAGE;
-  if (s.rescue || (s._follower && !top)) return '';
+  if (own(s) || (s._follower && !top)) return '';
   let p = null; for (let k = i - 1; k >= 0; k--) if (!state.items[k]._follower) { p = state.items[k]; break; }
   if (state.order === 'story') {
     if (!top && p && p.chapter === s.chapter) return '';
@@ -336,7 +380,8 @@ function listHead(i) {   // a section header before item i, when a section start
 }
 function renderList() {
   const a = state.page * PAGE, rows = state.items.slice(a, a + PAGE), n = state.items.length;
-  $('#count').textContent = `${state.items[0] && state.items[0].rescue ? 'Clips' : 'Picks'} ${a + 1}–${a + rows.length} of ${n}`;
+  const it0 = state.items[0];
+  $('#count').textContent = `${it0 && it0.rescue ? 'Clips' : it0 && it0.found ? 'Moments' : 'Picks'} ${a + 1}–${a + rows.length} of ${n}`;
   $('#prevp').disabled = state.page === 0; $('#nextp').disabled = a + PAGE >= n;
   $('#list').innerHTML = rows.map((s, k) => { const i = a + k; return listHead(i) + `
     <div class="item ${s.status === 'back' ? 'rejected' : s.status} ${i === state.cur ? 'cur' : ''} ${s._follower ? 'similar' : ''}" onclick="select(${i}, true)">
@@ -363,6 +408,8 @@ async function select(i, scroll) {
 }
 function go(d) { if (state.items.length) select(state.cur + d, false); }
 function badge(s) {
+  if (s.found) return s.status === 'kept' ? '<span class="badge kept">Kept</span>' : s.status === 'rejected' ? '<span class="badge rejected">Skipped</span>'
+    : s.in_pick ? `<span class="badge todo">Already in a pick${s.in_pick.status === 'kept' ? ' (kept)' : s.in_pick.status === 'rejected' ? ' (rejected)' : ''}</span>` : '';
   if (s.rescue) return s.status === 'back' ? '<span class="badge rejected">Back in junk</span>'
     : s.kept_count ? `<span class="badge kept">Kept ${s.kept_count} part${s.kept_count > 1 ? 's' : ''}</span>` : '<span class="badge todo">To review</span>';
   const why = s.status === 'rejected' && s.reject_reason ? ' · ' + (state.rv.reasons[s.reject_reason] || s.reject_reason) : '';
@@ -373,24 +420,24 @@ function renderInfo() {
   const s = cur();
   $('#info').innerHTML = `
     <div class="title">${esc(s.caption || s.why || 'Moment')} ${badge(s)}</div>
-    <div class="meta">${esc(s.clip_name)} · ${esc(s.camera)} · <span id="range">${fmt(s.start_s)}–${fmt(s.end_s)}</span>${s.rescue ? ' · the range Keep will save' : ` · score ${(s.score||0).toFixed(2)}`}</div>
+    <div class="meta">${esc(s.clip_name)} · ${esc(s.camera)} · <span id="range">${fmt(s.start_s)}–${fmt(s.end_s)}</span>${own(s) ? ' · the range Keep will save' : ` · score ${(s.score||0).toFixed(2)}`}</div>
     ${s.caption && s.why ? `<div class="meta">${esc(s.why)}</div>` : ''}
-    ${s.rescue ? '' : `<div class="meta">${s.strength === 'strong' ? 'Strong pick' : 'Maybe'}${s.strength !== 'strong' && s.abs_score != null && state.rv.abs_bar != null && s.abs_score < state.rv.abs_bar ? ' (below the fixed bar)' : ''}${s.similar ? ` · ${s.similar} look-alike${s.similar > 1 ? 's' : ''} folded under it` : ''}${s.chapter_label ? ' · ' + esc(s.chapter_label) : ''}</div>`}
+    ${own(s) ? '' : `<div class="meta">${s.strength === 'strong' ? 'Strong pick' : 'Maybe'}${s.strength !== 'strong' && s.abs_score != null && state.rv.abs_bar != null && s.abs_score < state.rv.abs_bar ? ' (below the fixed bar)' : ''}${s.similar ? ` · ${s.similar} look-alike${s.similar > 1 ? 's' : ''} folded under it` : ''}${s.chapter_label ? ' · ' + esc(s.chapter_label) : ''}</div>`}
     ${s.claude_note ? `<div class="claude">Claude: ${esc(s.claude_note)}</div>` : ''}
     <div class="note-line" id="rotnote"></div>
     <canvas id="chart"></canvas>
     <div id="stripbox"></div>
     <div class="legend" id="legend"></div><div class="legend-info" id="legend-info"></div>
-    ${s.status === 'rejected' && !s.rescue ? `<div class="reasons">Why rejected? ${reasonButtons(s, false)}</div>` : ''}
+    ${s.status === 'rejected' && !own(s) ? `<div class="reasons">Why rejected? ${reasonButtons(s, false)}</div>` : ''}
     <div class="parts" id="parts"></div>
-    <details class="more"><summary>${s.rescue ? 'More: fine-tune the range' : 'More: fine-tune, rate, tags, note'}</summary><div class="more-body">
+    <details class="more"><summary>${own(s) ? 'More: fine-tune the range' : 'More: fine-tune, rate, tags, note'}</summary><div class="more-body">
       <div class="nudge">
         <button onclick="nudge('start_s',-1)" title="Shift+←">◀ start</button><button onclick="nudge('start_s',1)" title="Shift+→">start ▶</button>
         <button onclick="nudge('end_s',-1)" title="Option+←">◀ end</button><button onclick="nudge('end_s',1)" title="Option+→">end ▶</button>
       </div>
       <div class="row" style="display:flex;gap:6px"><button style="flex:1" onclick="setEdge('start_s', $('#player').currentTime)">Start here (I)</button>
         <button style="flex:1" onclick="setEdge('end_s', $('#player').currentTime)">End here (O)</button></div>
-      ${s.rescue ? '' : `<div class="stars" id="stars">${[1,2,3,4,5].map(n => `<button class="${(s.rating||0)>=n?'on':''}" onclick="rate(${n})">★</button>`).join('')}</div>
+      ${own(s) ? '' : `<div class="stars" id="stars">${[1,2,3,4,5].map(n => `<button class="${(s.rating||0)>=n?'on':''}" onclick="rate(${n})">★</button>`).join('')}</div>
       <input placeholder="Tags, comma separated" value="${esc(JSON.parse(s.tags || '[]').join(', '))}" onchange="setTags(this.value)">
       <input placeholder="Note" value="${esc(s.note||'')}" onchange="update({note:this.value})">`}
     </div></details>`;
@@ -403,13 +450,14 @@ function renderInfo() {
 
 // ---------------------------------------------------------------- decisions
 async function update(patch) {
-  const s = cur(); if (s.rescue) return Object.assign(s, patch);   // a rescued clip's range is saved when you Keep
+  const s = cur(); if (own(s)) return Object.assign(s, patch);   // a rescued clip's range is saved when you Keep
   const r = await api(`/api/segment/${s.id}`, patch);
   Object.assign(s, r); return s;
 }
 async function decide(status) {
   const s = cur(); if (!s) return;
   if (s.rescue) return decideRescued(status);
+  if (s.found) return decideFound(status);
   const was = s.status;
   await update({status: was === status ? 'proposed' : status});
   if (s.status === 'rejected') askReason(s); else if (s.status === 'kept') askLookalikes(s); else hideReasons();
@@ -550,7 +598,7 @@ function reasonButtons(s, numbered) {
 }
 let reasonTimer = null;
 function askReason(s) {
-  if (s.rescue || !Object.keys(state.rv.reasons || {}).length) return;
+  if (own(s) || !Object.keys(state.rv.reasons || {}).length) return;
   state.reasonFor = s; $('#reasonbar-in').innerHTML = `<span>Why?</span>${reasonButtons(s, true)}`;
   $('#reasonbar').classList.add('show'); clearTimeout(reasonTimer); reasonTimer = setTimeout(hideReasons, 6000);
 }
@@ -694,24 +742,24 @@ async function loadParts() {
 function renderParts() {
   const el = $('#parts'), s = cur(); if (!el) return;
   if (isPart(s)) { el.innerHTML = `<div class="row"><span class="meta">A part you added to this video.</span><button onclick="deletePart(${s.id}, true)">Delete it</button></div>`; return; }
-  const list = state.parts.map(p => `<div class="row"><span>${s.rescue ? 'Kept part' : 'Extra part'} ${fmt(p.start_s)}–${fmt(p.end_s)}</span>
+  const list = state.parts.map(p => `<div class="row"><span>${own(s) ? 'Kept part' : 'Extra part'} ${fmt(p.start_s)}–${fmt(p.end_s)}</span>
       <button onclick="playAt(${p.start_s})" title="Play it">▶</button><button onclick="deletePart(${p.id})" title="Delete it">✕</button></div>`).join('');
   const a = state.adding;
   el.innerHTML = list + (a ? `<div class="adding"><div class="hint">Play or tap the chart to the moment you want, then set its start and end.</div>
       <div class="row"><button onclick="partMark('a')">Set start ${fmt(a.a)}</button><button onclick="partMark('b')">Set end ${fmt(a.b)}</button>
       <button class="on" onclick="savePart()">Save part</button><button onclick="cancelPart()">Cancel</button></div></div>`
-    : (s.rescue && !state.parts.length ? '' : `<div class="row"><button onclick="startPart()">+ Keep another part of this video</button></div>`));
+    : (own(s) && !state.parts.length ? '' : `<div class="row"><button onclick="startPart()">+ Keep another part of this video</button></div>`));
 }
 function startPart() { hold(); const v = $('#player'), s = cur(), dur = s.clip_duration || v.duration;
-  let a = v.currentTime; if (!s.rescue && a >= s.start_s && a <= s.end_s) a = Math.min(s.end_s, dur - 1);
-  if (s.rescue) a = Math.min(a, Math.max(0, dur - 3));
+  let a = v.currentTime; if (!own(s) && a >= s.start_s && a <= s.end_s) a = Math.min(s.end_s, dur - 1);
+  if (own(s)) a = Math.min(a, Math.max(0, dur - 3));
   state.adding = {a: +a.toFixed(2), b: +Math.min(a + 5, dur).toFixed(2)}; setWhole(true); renderParts(); drawChart(); }
 function partMark(k) { const p = state.adding; p[k] = +$('#player').currentTime.toFixed(2);
   if (p.b <= p.a) { if (k === 'a') p.b = p.a + 3; else p.a = Math.max(0, p.b - 3); } renderParts(); drawChart(); }
 function cancelPart() { state.adding = null; renderParts(); drawChart(); }
 async function savePart(force) {
   const p = state.adding, s = cur();
-  let r = s.rescue ? await api(`/api/clip/${s.clip_id}/keep`, {start_s: p.a, end_s: p.b, force: !!force})
+  let r = own(s) ? await api(`/api/clip/${s.clip_id}/keep`, {start_s: p.a, end_s: p.b, force: !!force, label: s.found ? `search: ${state.q}` : undefined})
                    : await api('/api/segment/add', {parent_id: s.id, start_s: p.a, end_s: p.b, force: !!force});
   if (r.overlap) {
     if (!confirm(`This overlaps ${r.overlap.map(o => fmt(o[0]) + '–' + fmt(o[1])).join(', ')}. Keep it anyway?`)) return;
@@ -744,7 +792,7 @@ document.addEventListener('keydown', e => {
     ArrowDown:()=>go(1), n:()=>go(1), ArrowUp:()=>go(-1), p:()=>go(-1),
     '[':()=>nudge('start_s',-1), ']':()=>nudge('start_s',1), '{':()=>nudge('end_s',-1), '}':()=>nudge('end_s',1)};
   const fn = map[e.key] || map[e.key.toLowerCase()];
-  if (fn) { e.preventDefault(); fn(); } else if ('12345'.includes(e.key) && !cur().rescue) rate(+e.key);
+  if (fn) { e.preventDefault(); fn(); } else if ('12345'.includes(e.key) && !own(cur())) rate(+e.key);
 });
 
 // ---------------------------------------------------------------- junk (10 at a time)

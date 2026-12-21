@@ -1,4 +1,4 @@
-# Mac test checklist (v0.5.0)
+# Mac test checklist (v0.6.0)
 
 **Install (one line)**
 - [ ] Paste in Terminal: `curl -fsSL https://raw.githubusercontent.com/SethDonohue/highlight-finder/main/install.sh | bash`
@@ -12,6 +12,17 @@
 - [ ] Try Enter on the folder question (says it's required), `?` (more help) and `b` (goes back)
 - [ ] Trip name default makes sense (not "DCIM" or "100GOPRO"); activity accepts a number or a name
 - [ ] The summary shows free space and a `hlf run ...` command; Enter starts it
+
+**Picture and sound add-on (new in v0.6.0)**
+- [ ] `hlf ai install`: installs packages, downloads two models (about 2 GB), ends with "Models run on: mps"
+- [ ] `hlf ai status`: installed yes, switched on, and for each trip how many clips are ready
+- [ ] "Continue a trip": each clip is looked at and listened to (minutes per hour of footage); run it again and it's quick
+- [ ] Highlights: some why lines say "shows a ..." or "sounds like people cheering"; dashboard or ground shots sink
+- [ ] Search tab: type "sunset" (or something you know you filmed): sensible moments first, including ones that weren't picks
+- [ ] Switch to Sound and try "people laughing" or "dog barking"
+- [ ] Keep a search result: it appears under Kept as "Added by you (search: ...)"; overlapping a pick asks first
+- [ ] `hlf search --trip NAME "summit view"` lists matches in Terminal
+- [ ] `hlf set ai.enabled false --reason test` then Continue a trip: works as before; set it back to true
 
 **Firmer picks (new in v0.5.0)**
 - [ ] Update, then "Continue a trip" (drive connected for GoPro trips). It ends with "Strong picks: N (named moments ...: N); look-alikes folded: N"

@@ -8,7 +8,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import __version__, analyze, config, db, export, media, score
+from . import __version__, analyze, config, content, db, export, media, score
 
 
 def _home(a) -> Path:
@@ -219,6 +219,42 @@ def cmd_doctor(a):
     sys.exit(0 if ok else 1)
 
 
+def cmd_ai(a):
+    home = _home(a)
+    if a.action == "install":
+        sys.exit(0 if content.install() else 1)
+    st = config.load(home)
+    print(f"installed  {'yes' if content.available() else 'no (run: hlf ai install, about 2 GB)'}")
+    print(f"switched   {'on' if content.enabled(st) else 'off'} (hlf set ai.enabled true|false --reason ...)")
+    print(f"models     {content.IMAGE_MODEL} (pictures), {content.AUDIO_MODEL} (sounds)")
+    con = db.connect(home)
+    for t in con.execute("SELECT * FROM trips ORDER BY created_at DESC"):
+        ids = [r["id"] for r in con.execute("SELECT id FROM clips WHERE trip_id=?", (t["id"],))]
+        ready = sum(content.is_current(con, i) for i in ids)
+        print(f"trip       {t['name']}: {ready} of {len(ids)} clips looked at and listened to"
+              + ("" if ready == len(ids) else " (run: hlf run --trip ... to finish)"))
+
+
+def cmd_search(a):
+    home = _home(a)
+    st = config.load(home)
+    if not content.enabled(st):
+        sys.exit("Search needs the picture and sound add-on: hlf ai install")
+    con = db.connect(home)
+    trip = db.get_trip(con, a.trip)
+    kind = "aud" if a.sound else "img"
+    vec = content.Phrases(home, lambda: content.Models(log=lambda *_: None)).get(
+        kind, [a.query if a.sound else f"a photo of {a.query}"])[0]
+    clips = con.execute("SELECT * FROM clips WHERE trip_id=? AND bucket!='rejected'", (trip["id"],)).fetchall()
+    by_id = {c["id"]: c for c in clips}
+    hits = content.search(home, clips, vec, kind, limit=a.limit)
+    if a.json:
+        print(json.dumps([{**h, "clip": by_id[h["clip_id"]]["name"]} for h in hits], indent=1))
+        return
+    for h in hits:
+        print(f"{h['sim']:.3f}  {by_id[h['clip_id']]['name']}  {h['t'] // 60}:{h['t'] % 60:02d}")
+
+
 def cmd_guide(a):
     from . import guide
     guide.main(_home(a))
@@ -293,6 +329,12 @@ def main(argv=None):
     s.set_defaults(f=cmd_export)
     s = sub.add_parser("doctor", help="check tools are installed"); s.set_defaults(f=cmd_doctor)
     s = sub.add_parser("guide", help="guided mode (same as running `hlf` alone)"); s.set_defaults(f=cmd_guide)
+    s = sub.add_parser("ai", help="picture and sound add-on: install it (about 2 GB) or see its status")
+    s.add_argument("action", choices=["install", "status"]); s.set_defaults(f=cmd_ai)
+    s = sub.add_parser("search", help="find moments by description (needs the add-on)")
+    trip_arg(s); s.add_argument("query"); s.add_argument("--sound", action="store_true", help="search the sound")
+    s.add_argument("--limit", type=int, default=20); s.add_argument("--json", action="store_true")
+    s.set_defaults(f=cmd_search)
     a = p.parse_args(argv)
     if a.cmd is None:
         if not sys.stdin.isatty():

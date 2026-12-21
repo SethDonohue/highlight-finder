@@ -4,7 +4,7 @@ Finds the best moments in GoPro and phone trip footage, flags junk, and hands yo
 
 ## Status
 
-**v0.5.0**: firmer picks: named GoPro moments (jumps, crashes, sudden stops, speed), camera shake told apart from movement in the picture, a fixed bar (below it = maybe), more picks for long clips, and look-alikes folded. v0.4.0: faster review: a filmstrip of the whole video, strong picks first, a By chapter view (day and place), skim mode and one-tap reject reasons. v0.3.5: a Not junk section to review the clips you rescued from junk, played whole, keeping just the parts you want. v0.3.4: the preview holds on the start or end you just moved. v0.3.3: keyboard trimming (I/O, Shift/Option + arrows). v0.3.2: a cleaner review page (one player, 10 picks at a time, Keep/Reject at the bottom) and no overlapping picks. v0.3.1 added a better review player (speed, restart, sound, whole clip, drag handles, extra parts) and upside-down detection. v0.3.0 added several activities per trip (plus your own), each clip judged by the one that fits it best, and scenery-aware picks for drives and hikes. Guided mode with arrow-key menus (just type `hlf`) and a one-line installer, on top of v0.1.0's ingest, GoPro telemetry, junk triage, highlight proposals, review UI (Mac and phone) and DaVinci Resolve rough cut. Next: AI signals (search, sound events, transcripts), then the rendered final cut. See `CHANGELOG.md` and `TEST-CHECKLIST.md`.
+**v0.6.0**: the optional picture and sound add-on (`hlf ai install`): picks that match what each activity is about, named sounds (cheering, laughter) instead of plain loudness, a Search tab, look-alikes by picture. v0.5.0: firmer picks: named GoPro moments (jumps, crashes, sudden stops, speed), camera shake told apart from movement in the picture, a fixed bar (below it = maybe), more picks for long clips, and look-alikes folded. v0.4.0: faster review: a filmstrip of the whole video, strong picks first, a By chapter view (day and place), skim mode and one-tap reject reasons. v0.3.5: a Not junk section to review the clips you rescued from junk, played whole, keeping just the parts you want. v0.3.4: the preview holds on the start or end you just moved. v0.3.3: keyboard trimming (I/O, Shift/Option + arrows). v0.3.2: a cleaner review page (one player, 10 picks at a time, Keep/Reject at the bottom) and no overlapping picks. v0.3.1 added a better review player (speed, restart, sound, whole clip, drag handles, extra parts) and upside-down detection. v0.3.0 added several activities per trip (plus your own), each clip judged by the one that fits it best, and scenery-aware picks for drives and hikes. Guided mode with arrow-key menus (just type `hlf`) and a one-line installer, on top of v0.1.0's ingest, GoPro telemetry, junk triage, highlight proposals, review UI (Mac and phone) and DaVinci Resolve rough cut. Next: AI signals (search, sound events, transcripts), then the rendered final cut. See `CHANGELOG.md` and `TEST-CHECKLIST.md`.
 
 ## Install on the Mac (one line, about 10 minutes)
 
@@ -94,6 +94,13 @@ Free Resolve outputs up to UHD (3840×2160); 5.3K sources import fine. If 10-bit
 | On-screen motion, exposure, frozen frames (from a tiny 4 fps copy) | yes | yes |
 | Sharpness (1 frame per second) | yes | yes |
 | Sudden loud moments vs. the surrounding 30 s (cheers, yells, not steady wind) | yes | yes |
+| Named moments: jumps, crashes, sudden stops, bursts of speed, top speed, stopping after moving | yes | no |
+| Camera movement vs. movement in the picture, camera shake, the camera settling on a view | yes | yes |
+| Add-on: what's in the picture (SigLIP) and the sound (CLAP), search by description | yes | yes |
+
+### The picture and sound add-on (optional, free, on this Mac)
+
+`hlf ai install` adds PyTorch, Hugging Face Transformers and two free models (about 2 GB): SigLIP looks at one still per second and CLAP listens to the sound around each second. Then "Continue a trip" (or `hlf run --trip NAME`) looks at and listens to each clip once; after that, picks favour what each activity is about (phrases in `settings.json` under `content`, editable without re-reading anything), cheering and laughter count more than wind or road noise, look-alikes fold by what's in the picture, and the review page gets a **Search** tab ("sunset over the lake", or Sound: "people cheering"). `hlf search --trip NAME "dog on the trail"` does the same from Terminal. `hlf ai status` shows what's ready; `hlf set ai.enabled false --reason ...` turns it off. Nothing is uploaded.
 
 Signals are ranked within the trip, so a calm day isn't judged against a bike-park day. Peaks grow into 4–20 s segments with 2 s lead-in and 1.5 s tail. Each gets a "why" line. Long stretches with nothing happening are skipped but never deleted.
 
@@ -131,5 +138,5 @@ The telemetry reader has been checked against GoPro's official sample files (HER
 
 ## Next builds
 
-- Phase 3: SigLIP text search ("trail jump", "summit view"), PANNs sound events, Whisper transcripts, near-duplicate folding, Apple aesthetics score.
+- Phase 3 (rest): Whisper transcripts ("Holy smokes!" marks a moment), a second opinion on the top picks from a local vision-language model (v0.7.0).
 - Phase 4: the final edit: story assembly, Gyroflow stabilization, beat-synced music, ducking and loudness, preview-then-render.

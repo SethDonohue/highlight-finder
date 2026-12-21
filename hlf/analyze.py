@@ -18,7 +18,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from . import db, gpmf
+from . import content, db, gpmf
 from .media import IS_MAC
 
 
@@ -327,10 +327,13 @@ def analyze_trip(con, home: Path, trip, settings, log=print, progress=None) -> d
     total_s = sum(c["duration"] or 0 for c in clips)
     done_s = 0.0
     done = failed = 0
+    use_ai = content.enabled(settings)
+    models = None
     for i, c in enumerate(clips, 1):
         try:
             if db.stage_status(con, c["id"], "decode") == "done" and \
-                    all(is_current(con, c["id"], s) for s in ("telemetry", "signals")):
+                    all(is_current(con, c["id"], s) for s in ("telemetry", "signals")) and \
+                    (not use_ai or content.is_current(con, c["id"])):
                 done += 1
                 done_s += c["duration"] or 0
                 continue
@@ -340,6 +343,15 @@ def analyze_trip(con, home: Path, trip, settings, log=print, progress=None) -> d
             run_telemetry(con, home, c, settings)
             run_decode(con, home, c, settings, log)
             run_signals(con, home, c, settings)
+            if use_ai:   # picture and sound add-on: never stops the rest from working
+                try:
+                    if models is None:
+                        models = content.Models(log=log)
+                    content.run_content(con, home, c, models, log)
+                except Exception as e:
+                    log(f"  picture/sound recognition skipped: {e}")
+                    if models is None or models._im is None:   # the models didn't load: don't retry every clip
+                        use_ai = False
             done += 1
         except Exception as e:  # keep going; the clip can be retried
             failed += 1

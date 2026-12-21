@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.6.0 (2026-12-20)
+The optional picture and sound add-on: free models that run on the Mac, nothing uploaded.
+- **Install:** `hlf ai install` (or Setup in guided mode) adds PyTorch, Hugging Face Transformers and two models: SigLIP for pictures (about 800 MB) and CLAP for sounds (about 600 MB). `hlf ai status` shows what's ready. Without it, everything works as before and scores don't change.
+- **Looks and listens once per clip:** "Continue a trip" embeds one still per second and the 3 s of sound around each second (uses the stills and audio already on disk; on the Mac's GPU when it can). Stored per clip, so changing phrases needs no re-reading.
+- **Picks favour what each activity is about:** each activity has phrases ("a mountain biker jumping", "a scenic road through mountains", plus common ones like "a dog", "a sunset") and things to avoid ("a car dashboard", "the ground", "a blurry photo"). The "why" line says what it saw: "shows a dog". Your own activities use their name as the phrase. Phrases live in `settings.json` under `content`.
+- **Named sounds instead of plain loudness:** cheering, laughter, excited voices, applause, a dog barking, an engine revving, a splash count more than wind, road noise or hum; "sounds like people cheering".
+- **Search tab:** describe a moment ("sunset over the lake", "dog on the trail") or a sound (switch to Sound: "people laughing") and get the best matches across every clip, including ones the program didn't pick. They play in the same player; Keep saves the moment as a kept pick (it asks if it overlaps one), Reject just skips. Also `hlf search --trip NAME "..."` in Terminal.
+- **Look-alikes by picture:** with the add-on, folding compares what's in the picture rather than tiny stills.
+- The fixed bar also counts how likely the picture shows what the activity is about.
+
 ## v0.5.0 (2026-12-20)
 Firmer picks: fewer dull ones near the top, named moments first, look-alikes folded.
 - **Named moments (GoPro):** jumps (with seconds in the air), crashes (a hard jolt, then stopped), sudden stops, bursts of speed, each clip's top speed, and stopping after moving ("look here"). They're ranked above general intensity, named first in the "why" line, always strong, and skim mode plays them.

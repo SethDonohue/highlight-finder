@@ -15,7 +15,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from . import config, db, orient
+from . import config, content, db, orient
 
 
 def _load_signals(home: Path, clip_id: int) -> dict | None:
@@ -81,6 +81,7 @@ def _score_trip(con, home: Path, trip, settings, log=print) -> dict:
     if not ready:
         return {"scored": 0, "segments": 0}
     flipped = orient.detect(con, ready, sigs)
+    phrases = _add_content(home, ready, sigs, trip, settings, log)
     clips = con.execute("SELECT * FROM clips WHERE trip_id=?", (trip["id"],)).fetchall()
     ready = [c for c in clips if sigs[c["id"]] is not None]
     for c in ready:  # "open view" means sky at the top of the picture as it should be shown
@@ -100,7 +101,7 @@ def _score_trip(con, home: Path, trip, settings, log=print) -> dict:
     rk = {name: Ranker(col(name)) for name in
           ("motion", "sharpness", "audio_peak", "tel_accel_dev", "tel_gyro", "tel_speed",
            "colorful", "contrast", "open_eff", "novelty", "shake", "tel_rough", "tel_turn", "tel_altitude",
-           "subject_motion")}
+           "subject_motion", "content_margin", "sound_margin")}
     tr, dd, sg, bn = settings["triage"], settings["dead"], settings["segments"], settings["bonus"]
     acts = [a for a in config.activities(trip["profile"]) if a in settings["profiles"]] or ["mtb"]
     alt_vals = rk["tel_altitude"].sorted
@@ -121,6 +122,11 @@ def _score_trip(con, home: Path, trip, settings, log=print) -> dict:
             p["subject"] = rk["subject_motion"](s["subject_motion"])
         if c["has_audio"] and "loudness_db" in s:
             p["audio"] = np.where(np.nan_to_num(s["loudness_db"], nan=-120) < -60, 0.0, p["audio"])  # silence
+        if c["has_audio"] and "sound_margin" in s:   # add-on: named sounds (cheering, laughter) count more than loudness
+            ev_snd = np.nan_to_num(rk["sound_margin"](s["sound_margin"]))
+            p["audio"] = np.where(p["audio"] > 0, 0.7 * ev_snd + 0.3 * p["audio"], 0.0)
+        if "content_margin" in s:
+            p["content"] = np.nan_to_num(rk["content_margin"](s["content_margin"]))
         bright = s["brightness"]
         exposure_ok = np.where((bright > 25) & (bright < 235), 1.0, 0.3)
         p["look"] = np.nan_to_num(p["sharp"]) * exposure_ok
@@ -185,7 +191,8 @@ def _score_trip(con, home: Path, trip, settings, log=print) -> dict:
         comp = {"telemetry": p.get("telemetry"),
                 "visual_motion": np.nan_to_num(p["subject"] if "subject" in p else p["motion"]),
                 "look": p["look"], "sound": np.nan_to_num(p["audio"]),
-                **{k: p[k] for k in ("scenery", "novelty", "steady", "rough", "winding", "viewpoint") if k in p}}
+                **{k: p[k] for k in ("scenery", "novelty", "steady", "rough", "winding", "viewpoint", "content")
+                   if k in p}}
         hl = json.loads(c["hilights"] or "[]")
         bonus = np.zeros(n)
         for h in hl:
@@ -305,7 +312,8 @@ def _score_trip(con, home: Path, trip, settings, log=print) -> dict:
             hilight = any(a <= h < b for h in hl_of[cid])
             view = max(contrib, key=lambda k: contrib[k][pk]) in VIEW_PARTS if contrib else False
             a_pick = float(np.nanmax(A[int(a):max(int(a) + 1, int(np.ceil(b)))])) if A.size else 0.0
-            made.append((cid, a, b, sc, rescued + prefix + _why(pk, contrib, hilight, s, ev[2] if ev else None),
+            made.append((cid, a, b, sc, rescued + prefix + _why(pk, contrib, hilight, s, ev[2] if ev else None,
+                                                                 _named(s, pk, phrases)),
                          pk + 0.5, bool(ev) or hilight, a_pick, ev[1] if ev else None, view and not ev))
     if len(acts) > 1:
         log("judged as: " + ", ".join(f"{k} {v} clips" for k, v in judged.items()))
@@ -333,10 +341,9 @@ def _score_trip(con, home: Path, trip, settings, log=print) -> dict:
                  "strong" if strong else "maybe", round(peak, 2), round(a_pick, 3), ev_kind))
             count += 1
             if view:
-                still = _still(home, cid, peak)
+                still = _still(home, cid, peak, plans[cid][2].get("img_embeds"))
                 if still is not None:
-                    leader = next((sid for sid, st in views
-                                   if float(np.abs(st - still).mean()) < settings["review"]["lookalike_dist"]), None)
+                    leader = next((sid for sid, st in views if _alike(st, still, settings["review"])), None)
                     if leader:
                         con.execute("UPDATE segments SET look_group=? WHERE id=?", (leader, cur.lastrowid))
                         folded += 1
@@ -363,7 +370,7 @@ def _viewpoint(s, alt_rank, alt_varies: bool) -> np.ndarray:
 
 
 EVENT_RANK = {"crash": 6, "jump": 5, "stop": 4, "burst": 3, "top_speed": 2, "pulled_over": 1, "settle": 0}
-VIEW_PARTS = {"scenery", "novelty", "viewpoint", "steady", "look"}   # picks about the view, not about something happening
+VIEW_PARTS = {"scenery", "novelty", "viewpoint", "steady", "look", "content"}   # about what's seen, not something happening
 
 
 def _events(s, ev, top_speed: float) -> list[tuple[int, str, str]]:
@@ -458,6 +465,8 @@ def _absolute(s, p, weights, ab, has_audio: bool) -> np.ndarray:
             parts["rough"] = _lin(s["tel_rough"], ab["rough_g"])
     mo = s.get("subject_motion")
     parts["visual_motion"] = _lin(mo if mo is not None and np.isfinite(mo).any() else s["motion"], ab["subject"])
+    if "content_prob" in s:
+        parts["content"] = _lin(s["content_prob"], ab["content_prob"])
     if "novelty" in s:
         parts["novelty"] = _lin(s["novelty"], ab["novelty"])
     if "viewpoint" in p:
@@ -469,8 +478,78 @@ def _absolute(s, p, weights, ab, has_audio: bool) -> np.ndarray:
     return _smooth(sum(parts[k] * (v / tot) for k, v in w.items()), 3)
 
 
-def _still(home: Path, cid: int, t: float):
-    """The frame at t as a tiny color picture (8x5), for spotting look-alike picks."""
+def _add_content(home: Path, clips, sigs, trip, settings, log) -> dict | None:
+    """With the picture and sound add-on: per second, how much the picture looks like what the trip's activities
+    are about (rather than a dashboard or the ground), how likely that is, which phrase fit best, and how much
+    the sound is like cheering or laughter rather than wind. Returns the phrase lists, or None without the add-on."""
+    if not content.enabled(settings):
+        return None
+    img = {c["id"]: content.load_embeds(home, c["id"], "img") for c in clips}
+    aud = {c["id"]: content.load_embeds(home, c["id"], "aud") for c in clips}
+    if not any(v is not None for v in (*img.values(), *aud.values())):
+        return None
+    cs = settings["content"]
+    pos = list(cs["picture"].get("common", []))
+    for act in config.activities(trip["profile"]):
+        for ph in cs["picture"].get(act) or [act.replace("_", " ")]:   # your own activity: its name is the phrase
+            if ph not in pos:
+                pos.append(ph)
+    lib = content.Phrases(home, lambda: content.Models(log=log))
+    try:
+        P = lib.get("img", [f"a photo of {x}" for x in pos]) if any(v is not None for v in img.values()) else None
+        N = lib.get("img", [f"a photo of {x}" for x in cs["picture_avoid"]]) if P is not None else None
+        cal = lib.calibration() if P is not None else None
+        SP = lib.get("aud", cs["sound"]) if any(v is not None for v in aud.values()) else None
+        SN = lib.get("aud", cs["sound_avoid"]) if SP is not None else None
+    except Exception as e:   # models missing or broken: score without the add-on
+        log(f"picture and sound add-on skipped: {e}")
+        return None
+    for c in clips:
+        s = sigs.get(c["id"])
+        if s is None:
+            continue
+        n = len(s["motion"])
+        e = img[c["id"]]
+        if P is not None and e is not None and len(e):
+            margin, prob, best = content.picture_scores(e[:n], P, N, cal)
+            pad = lambda a, fill: np.concatenate([a, np.full(max(0, n - len(a)), fill)])[:n]
+            s["content_margin"], s["content_prob"] = pad(margin, np.nan), pad(prob, 0.0)
+            s["content_best"] = pad(best.astype(float), -1)
+            s["img_embeds"] = e[:n]
+        e = aud[c["id"]]
+        if SP is not None and e is not None and len(e):
+            margin, best = content.sound_scores(e[:n], SP, SN)
+            s["sound_margin"] = np.concatenate([margin, np.full(max(0, n - len(margin)), np.nan)])[:n]
+            s["sound_best"] = np.concatenate([best.astype(float), np.full(max(0, n - len(best)), -1)])[:n]
+    return {"picture": pos, "sound": list(cs["sound"])}
+
+
+def _named(s, pk: int, phrases) -> dict:
+    """Plain words for the add-on's parts of the "why" line: what the picture shows, what the sound is."""
+    out = {}
+    if phrases:
+        b = s.get("content_best")
+        if b is not None and pk < len(b) and b[pk] >= 0:
+            out["content"] = "shows " + phrases["picture"][int(b[pk])]
+        b = s.get("sound_best")
+        if b is not None and pk < len(b) and b[pk] >= 0:
+            out["sound"] = "sounds like " + phrases["sound"][int(b[pk])]
+    return out
+
+
+def _alike(a, b, rv) -> bool:
+    if a.ndim == 1 and b.ndim == 1:     # picture embeddings (add-on)
+        return float(a @ b) >= rv.get("lookalike_cos", 0.93)
+    if a.shape == b.shape:              # tiny stills
+        return float(np.abs(a - b).mean()) < rv["lookalike_dist"]
+    return False
+
+
+def _still(home: Path, cid: int, t: float, embeds=None):
+    """The frame at t for spotting look-alike picks: its picture embedding when the add-on is on,
+    else a tiny color picture (8x5)."""
+    if embeds is not None and int(t) < len(embeds):
+        return embeds[int(t)].astype(np.float32)
     f = home / "frames" / str(cid) / f"{int(t) + 1:05d}.jpg"
     if not f.exists():
         return None
@@ -481,10 +560,10 @@ def _still(home: Path, cid: int, t: float):
 LABELS = {"telemetry": "big motion (sensors)", "visual_motion": "lots happening on screen",
           "look": "sharp and well lit", "sound": "loud reaction", "scenery": "colorful, open scenery",
           "novelty": "new scenery", "steady": "steady shot", "rough": "rough terrain",
-          "winding": "winding road/trail", "viewpoint": "viewpoint"}
+          "winding": "winding road/trail", "viewpoint": "viewpoint", "content": "looks right for the activity"}
 
 
-def _why(pk, contrib, hilight: bool, s, event: str | None = None) -> str:
+def _why(pk, contrib, hilight: bool, s, event: str | None = None, named: dict | None = None) -> str:
     parts = []
     if event:
         parts.append((9.5, event))
@@ -494,7 +573,7 @@ def _why(pk, contrib, hilight: bool, s, event: str | None = None) -> str:
     if not (event and "in the air" in event) and air is not None and np.nan_to_num(air[max(0, pk - 2):pk + 3]).sum() >= 0.3:
         parts.append((8.0, f"airtime {np.nan_to_num(air[max(0, pk - 2):pk + 3]).sum():.1f} s"))
     for k, v in contrib.items():
-        parts.append((float(v[pk]), LABELS.get(k, k)))
+        parts.append((float(v[pk]), (named or {}).get(k) or LABELS.get(k, k)))
     spd = s.get("tel_speed")
     if spd is not None and np.isfinite(spd[pk]) and spd[pk] > 5:
         parts.append((0.2, f"{spd[pk] * 3.6:.0f} km/h"))
