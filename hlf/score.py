@@ -280,7 +280,8 @@ def _score_trip(con, home: Path, trip, settings, log=print) -> dict:
         prefix = f"{best}: " if len(acts) > 1 else ""
         for sc, a, b, pk in scored[: sg["max_per_clip"]]:
             rescued = "rescued · " if clip_by_id[cid]["bucket"] == "candidate_confirmed" else ""
-            made.append((cid, a, b, sc, rescued + prefix + _why(pk, contrib, bonus, s)))
+            event = bonus[pk] > 0 or np.nan_to_num(s.get("tel_airtime", np.zeros(n))[max(0, pk - 2):pk + 3]).sum() >= 0.3
+            made.append((cid, a, b, sc, rescued + prefix + _why(pk, contrib, bonus, s), pk + 0.5, event))
     if len(acts) > 1:
         log("judged as: " + ", ".join(f"{k} {v} clips" for k, v in judged.items()))
 
@@ -291,13 +292,16 @@ def _score_trip(con, home: Path, trip, settings, log=print) -> dict:
         by_day.setdefault(day_of[m[0]], []).append(m)
     now = time.time()
     count = 0
+    share = settings["review"]["strong_share"]
     for day, items in by_day.items():
         items.sort(key=lambda m: -m[3])
-        for rank, (cid, a, b, sc, why) in enumerate(items):
-            con.execute("INSERT INTO segments(clip_id, start_s, end_s, score, why, featured, created_at)"
-                        " VALUES (?,?,?,?,?,?,?)",
+        n_strong = int(np.ceil(len(items) * share))
+        for rank, (cid, a, b, sc, why, peak, event) in enumerate(items):
+            con.execute("INSERT INTO segments(clip_id, start_s, end_s, score, why, featured, created_at, strength, peak_s)"
+                        " VALUES (?,?,?,?,?,?,?,?,?)",
                         (cid, round(a, 2), round(b, 2), round(sc, 4), why,
-                         int(rank < sg["featured_per_day"]), now))
+                         int(rank < sg["featured_per_day"]), now,
+                         "strong" if rank < n_strong or event else "maybe", round(peak, 2)))
             count += 1
     con.commit()
     return {"scored": len(ready), "segments": count, "judged": judged, "upside_down": len(flipped),

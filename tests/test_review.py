@@ -219,3 +219,75 @@ def test_rescued_clip_picks_are_labelled(review):
     main(["--home", str(home), "score", "--trip", "Drive"])
     whys = [w for (w,) in con.execute("SELECT s.why FROM segments s JOIN clips c ON c.id=s.clip_id WHERE c.name=?", (name,))]
     assert whys and all(w.startswith("rescued · ") for w in whys)
+
+
+@needs_ffmpeg
+def test_strong_maybe_order_and_chapters(review):
+    home, base = review
+    best = call(base, "/api/segments?trip=Drive&status=all")
+    assert best and all(s["strength"] in ("strong", "maybe") for s in best)
+    assert all(s["peak_s"] is not None and s["start_s"] <= s["peak_s"] <= s["end_s"] + 0.5 for s in best)
+    strong = [s["strength"] == "strong" for s in best]
+    assert strong == sorted(strong, reverse=True)          # strong first
+    assert call(base, "/api/segments?trip=Drive&status=all&only=strong") == [s for s in best if s["strength"] == "strong"]
+    story = call(base, "/api/segments?trip=Drive&status=all&order=story")
+    assert sorted(s["id"] for s in story) == sorted(s["id"] for s in best)
+    keys = [(s["chapter"], s["t"], s["start_s"]) for s in story]
+    assert keys == sorted(keys)
+    # 10:10, 12:00 and 13:00 on one day: the long gaps make separate chapters
+    labels = {s["clip_name"]: s["chapter_label"] for s in story}
+    assert all(lbl.startswith("Day 1 · ") for lbl in labels.values())
+    assert len(set(labels.values())) == len(labels)
+    rs = call(base, "/api/review-settings")
+    assert rs["skim_s"] > 0 and "boring" in rs["reasons"]
+
+
+@needs_ffmpeg
+def test_filmstrip_reasons_and_bulk(review):
+    home, base = review
+    segs = call(base, "/api/segments?trip=Drive&status=all")
+    s = segs[0]
+    strip = call(base, f"/api/clip/{s['clip_id']}/strip")
+    assert strip["frames"] >= 30 and strip["duration"] > 0
+    assert s["id"] in [p["id"] for p in strip["picks"]]
+
+    r = call(base, f"/api/segment/{s['id']}", {"status": "rejected"})
+    r = call(base, f"/api/segment/{s['id']}", {"reject_reason": "shaky"})
+    assert r["status"] == "rejected" and r["reject_reason"] == "shaky"
+    assert "error" in call(base, f"/api/segment/{s['id']}", {"reject_reason": "ugly"})
+    r = call(base, f"/api/segment/{s['id']}", {"status": "kept"})
+    assert r["reject_reason"] is None                      # keeping it clears the reason
+
+    others = [x["id"] for x in segs[1:]]
+    out = call(base, "/api/segments/bulk", {"ids": [s["id"], *others], "status": "rejected"})
+    assert sorted(out["updated"]) == sorted(others)        # the kept one is left alone
+    after = {x["id"]: x["status"] for x in call(base, "/api/segments?trip=Drive&status=all")}
+    assert after[s["id"]] == "kept" and all(after[i] == "rejected" for i in others)
+
+
+def test_chapters_split_by_day_gap_and_distance(tmp_path):
+    import numpy as np
+    from hlf import config, db, review
+    con = db.connect(tmp_path)
+    con.execute("INSERT INTO trips(name, profile) VALUES ('T','mtb')")
+    clips = [  # name, creation_time, duration, (lat, lon) or None
+        ("GX010001", "2026-10-05T09:00:00.000000Z", 600, (47.60, -122.30)),
+        ("GX010002", "2026-10-05T09:15:00.000000Z", 600, (47.601, -122.301)),   # 5 min later, same place
+        ("GX010003", "2026-10-05T09:30:00.000000Z", 600, (47.70, -122.30)),    # 11 km away
+        ("20261005_140000", "2026-10-05T21:00:00.000000Z", 60, None),          # phone, 4 h later (name = local time)
+        ("20261006_080000", "", 60, None),                                     # next day
+    ]
+    (tmp_path / "telemetry").mkdir()
+    for k, (name, ct, dur, pos) in enumerate(clips, 1):
+        con.execute("INSERT INTO clips(id, trip_id, name, creation_time, duration) VALUES (?,1,?,?,?)", (k, name, ct, dur))
+        if pos:
+            n = 10
+            np.savez(tmp_path / "telemetry" / f"{k}.npz", lat=np.full(n, pos[0]), lon=np.full(n, pos[1]),
+                     altitude=np.full(n, 1520.0))
+    con.commit()
+    ch = review.chapters(con, tmp_path, 1, config.DEFAULTS)
+    assert ch[1]["chapter"] == ch[2]["chapter"] != ch[3]["chapter"]
+    assert ch[4]["chapter"] not in (ch[3]["chapter"], ch[5]["chapter"])
+    assert ch[1]["label"] == "Day 1 · Mon 5 Oct · 09:00–09:25 · ~1,520 m"
+    assert ch[4]["label"].startswith("Day 1 · Mon 5 Oct · 14:00")
+    assert ch[5]["label"].startswith("Day 2 · Tue 6 Oct · 08:00")

@@ -165,8 +165,8 @@ def telemetry_series(packets_by_offset, n_seconds: int, low_g: float = 0.35, min
                 gps_t.append(t); gps_v.append(np.column_stack([speed, v[:, 2], lat, lon]))
                 break
     res = {k: np.full(n_seconds, np.nan) for k in
-           ("accel_dev", "accel_mean", "gyro", "speed", "altitude", "airtime", "rough", "turn",
-            "grav0", "grav1", "grav2")}
+           ("accel_dev", "accel_mean", "accel_peak", "gyro", "speed", "altitude", "airtime", "rough", "turn",
+            "grav0", "grav1", "grav2", "lat", "lon")}
     if acc_t:
         t = np.concatenate(acc_t)
         mag = np.linalg.norm(np.vstack(acc_v), axis=1) / G
@@ -176,6 +176,7 @@ def telemetry_series(packets_by_offset, n_seconds: int, low_g: float = 0.35, min
             if m.size:
                 res["accel_dev"][s] = m.std()
                 res["accel_mean"][s] = m.mean()
+                res["accel_peak"][s] = m.max()
         res["airtime"] = _airtime(t, mag, n_seconds, low_g, min_air_s)
         res["rough"] = rough_series(t, mag, n_seconds)
         av = np.vstack(acc_v)
@@ -193,7 +194,8 @@ def telemetry_series(packets_by_offset, n_seconds: int, low_g: float = 0.35, min
         sec = np.clip(t.astype(int), 0, n_seconds - 1)
         res["speed"] = _bin_mean(sec, v[:, 0], n_seconds)
         res["altitude"] = _bin_mean(sec, v[:, 1], n_seconds)
-        res["turn"] = turn_series(_bin_mean(sec, v[:, 2], n_seconds), _bin_mean(sec, v[:, 3], n_seconds), res["speed"])
+        res["lat"], res["lon"] = _bin_mean(sec, v[:, 2], n_seconds), _bin_mean(sec, v[:, 3], n_seconds)
+        res["turn"] = turn_series(res["lat"], res["lon"], res["speed"])
     return res
 
 

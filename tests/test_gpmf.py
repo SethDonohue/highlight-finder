@@ -53,6 +53,8 @@ def test_telemetry_series_airtime_and_speed():
     assert ser["airtime"][2] > 0.5 and ser["airtime"][0] == 0
     assert np.allclose(ser["speed"], 8.0)
     assert ser["accel_dev"][2] > ser["accel_dev"][0]
+    assert np.allclose(ser["lat"], 47.5) and np.allclose(ser["lon"], -122.3)   # position, for chapters
+    assert np.allclose(ser["accel_peak"][0], 1.0, atol=0.05)
 
 
 def test_complex_type_gps9():

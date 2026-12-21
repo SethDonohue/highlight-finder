@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.4.0 (2026-12-20)
+Faster review: judge most picks from stills and short previews, and only watch the promising ones.
+- **Filmstrip:** 10 stills across the whole video under the chart, outlined where picks are, with a bar showing each pick's range. Tap a still to watch from there (switches to Whole clip), so good moments the program missed are easy to spot.
+- **Strong picks and maybes:** each day's best picks (top 35% by score, plus any HiLight tag or airtime) are "strong"; the rest are "maybe". The list shows Strong picks first, then Maybes. "Strong only" hides the maybes.
+- **By chapter:** the "↕ Best first" switch above the list changes to "↕ By chapter": picks grouped by day and place (a new chapter after a 30-minute gap or a 2 km move on GoPro GPS), in time order. Each chapter has "Skip ›" to jump to the next one and "Reject rest" to reject what's left to review in it (asks first).
+- **Skim mode (S):** plays the best 3.5 s of each pick at 1.5×, then moves to the next. Tap the video (or touch any control) to stop skimming that pick and watch it normally.
+- **Reject reasons:** after Reject, a bar offers Boring, Shaky, Duplicate, Bad framing or Wrong activity for 6 seconds (tap, or press 1–5). Optional; it doesn't slow you down. Rejected picks show the reason, and you can set or change it later. These reasons will teach the program what to change.
+- GoPro telemetry now keeps the position and the hardest jolt for each second (for chapters, and for crash detection next). "Continue a trip" re-reads the GoPro data (the drive needs to be connected); nothing is re-decoded.
+- Database: three new columns on picks (strength, best second, reject reason), added automatically. Picks scored before this version get their strong/maybe label and best second on the fly.
+
 ## v0.3.5 (2026-12-20)
 - Junk now has two parts: **Suggested junk** and **Not junk (N)**. Tapping "Not junk" on a clip moves it to Not junk, newest first, 10 at a time.
 - Not junk clips open in the same player as Highlights and play the whole clip, with all the controls (speed, sound, chart, drag handles, I/O and Shift/Option trimming).

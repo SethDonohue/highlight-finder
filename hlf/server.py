@@ -19,7 +19,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import config, db, export
+from . import config, db, export, review
 
 WEB = Path(__file__).parent / "web"
 
@@ -167,8 +167,17 @@ def make_handler(app: App):
                         args.append(status)
                     if q.get("featured", ["0"])[0] == "1":
                         sql += " AND s.featured=1"
-                    sql += " ORDER BY s.score DESC"
-                    return self._json([dict(r) for r in con.execute(sql, args).fetchall()])
+                    settings = config.load(app.home)
+                    rows = review.decorate([dict(r) for r in con.execute(sql, args).fetchall()], app.home, settings)
+                    if q.get("only", [""])[0] == "strong":
+                        rows = [r for r in rows if r["strength"] == "strong"]
+                    chap = review.chapters(con, app.home, trip["id"], settings)
+                    for r in rows:
+                        ch = chap.get(r["clip_id"], {})
+                        r["chapter"], r["chapter_label"], r["t"] = ch.get("chapter"), ch.get("label"), ch.get("t")
+                    return self._json(review.order(rows, q.get("order", ["best"])[0]))
+                if p == "/api/review-settings":
+                    return self._json({**config.load(app.home)["review"], "reasons": review.REJECT_REASONS})
                 if p == "/api/rescued":
                     trip = db.get_trip(con, q["trip"][0])
                     return self._json(rescued(con, trip["id"]))
@@ -186,6 +195,17 @@ def make_handler(app: App):
                 m = re.match(r"^/api/clip/(\d+)/lanes$", p)
                 if m:
                     return self._json(lanes(app.home, int(m.group(1))))
+                m = re.match(r"^/api/clip/(\d+)/strip$", p)
+                if m:   # stills across the whole video plus every pick on it, for the filmstrip
+                    cid = int(m.group(1))
+                    clip = con.execute("SELECT duration FROM clips WHERE id=?", (cid,)).fetchone()
+                    if not clip:
+                        return self._json({"error": "no such clip"}, 404)
+                    n = len(list((app.home / "frames" / str(cid)).glob("*.jpg")))
+                    picks = [dict(r) for r in con.execute(
+                        "SELECT id, start_s, end_s, status, strength FROM segments WHERE clip_id=? ORDER BY start_s",
+                        (cid,)).fetchall()]
+                    return self._json({"frames": n, "duration": clip["duration"], "picks": picks})
                 m = re.match(r"^/api/clip/(\d+)/parts$", p)
                 if m:
                     rows = con.execute(f"SELECT {SEG_COLS} FROM segments s JOIN clips c ON c.id=s.clip_id "
@@ -225,6 +245,12 @@ def make_handler(app: App):
                                 upd[k] = data[k]
                         if "tags" in data:
                             upd["tags"] = json.dumps(data["tags"])
+                        if "reject_reason" in data:
+                            if data["reject_reason"] not in (None, *review.REJECT_REASONS):
+                                return self._json({"error": "unknown reason"}, 400)
+                            upd["reject_reason"] = data["reject_reason"]
+                        if upd.get("status") in ("kept", "proposed"):
+                            upd["reject_reason"] = None
                         if upd:
                             con.execute(f"UPDATE segments SET {', '.join(k + '=?' for k in upd)} WHERE id=?",
                                         (*upd.values(), sid))
@@ -232,6 +258,22 @@ def make_handler(app: App):
                                 **upd, "before": {k: seg[k] for k in ("status", "start_s", "end_s", "rating")}})
                             con.commit()
                         return self._json(dict(con.execute("SELECT * FROM segments WHERE id=?", (sid,)).fetchone()))
+                    if u.path == "/api/segments/bulk":   # e.g. reject the rest of a chapter; only untouched picks
+                        status = data.get("status")
+                        reason = data.get("reject_reason")
+                        if status not in ("kept", "rejected") or reason not in (None, *review.REJECT_REASONS):
+                            return self._json({"error": "bad request"}, 400)
+                        done = []
+                        for sid in data.get("ids", []):
+                            hit = con.execute("UPDATE segments SET status=?, reject_reason=? WHERE id=? AND status='proposed'",
+                                              (status, reason if status == "rejected" else None, int(sid))).rowcount
+                            if hit:
+                                done.append(int(sid))
+                                db.log_decision(con, "segment_update", segment_id=int(sid),
+                                                payload={"status": status, "reject_reason": reason, "bulk": True,
+                                                         "before": {"status": "proposed"}})
+                        con.commit()
+                        return self._json({"updated": done})
                     if u.path == "/api/segment/add":
                         parent = con.execute(f"SELECT {SEG_COLS} FROM segments s JOIN clips c ON c.id=s.clip_id "
                                              "WHERE s.id=?", (int(data["parent_id"]),)).fetchone()

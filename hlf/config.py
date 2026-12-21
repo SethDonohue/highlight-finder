@@ -79,6 +79,13 @@ DEFAULTS: dict = {
         "lead_s": 2.0, "tail_s": 1.5, "merge_gap_s": 3.0, "max_merged_s": 30,
         "max_per_clip": 5, "featured_per_day": 40, "smooth_s": 3,
     },
+    "review": {
+        "strong_share": 0.35,     # each day's best picks (by score) labelled strong; the rest are maybes
+        "chapter_gap_min": 30,    # a gap this long between videos starts a new chapter
+        "chapter_move_km": 2.0,   # so does moving this far between videos (GoPro GPS)
+        "skim_s": 3.5,            # skim mode plays this much around each pick's best second
+        "skim_speed": 1.5,
+    },
     "airtime": {"low_g": 0.35, "min_s": 0.3},
     "bonus": {"hilight": 0.4, "hilight_window_s": 5},
     "decode": {"proxy_height": 540, "frame_width": 384, "small_fps": 4},

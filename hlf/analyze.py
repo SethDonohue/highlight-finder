@@ -23,7 +23,7 @@ from .media import IS_MAC
 
 
 # Bump when a stage starts producing new fields; older results are topped up on the next run.
-TELEMETRY_V = "v3"   # v2: rough terrain, GPS turns; v3: gravity direction (upside-down check)
+TELEMETRY_V = "v4"   # v2: rough terrain, GPS turns; v3: gravity direction (upside-down check); v4: position, jolts
 SIGNALS_V = "v3"     # v2: scenery, new scenery, steadiness; v3: open view at the bottom (upside-down check)
 
 

@@ -1,4 +1,4 @@
-# Mac test checklist (v0.3.5)
+# Mac test checklist (v0.4.0)
 
 **Install (one line)**
 - [ ] Paste in Terminal: `curl -fsSL https://raw.githubusercontent.com/SethDonohue/highlight-finder/main/install.sh | bash`
@@ -12,6 +12,18 @@
 - [ ] Try Enter on the folder question (says it's required), `?` (more help) and `b` (goes back)
 - [ ] Trip name default makes sense (not "DCIM" or "100GOPRO"); activity accepts a number or a name
 - [ ] The summary shows free space and a `hlf run ...` command; Enter starts it
+
+**Faster review (new in v0.4.0)**
+- [ ] Under the chart: 10 stills across the whole video (5 per row on the phone), outlined where picks are, and a thin bar with each pick's range (blue = this one)
+- [ ] Tap a still: it switches to Whole clip and plays from that moment
+- [ ] The list shows "Strong picks" first, then "Maybes"; the info line says Strong pick or Maybe
+- [ ] Tick "Strong only" (above the list): the maybes disappear; untick to bring them back (remembered after a refresh)
+- [ ] Tap "↕ Best first" to switch to "↕ By chapter": headers like "Day 1 · Sat 5 Oct · 10:10–11:40", picks in time order
+- [ ] "Skip ›" jumps to the next chapter; "Reject rest" asks, then rejects only the picks still to review in that chapter
+- [ ] Press S (or tap Skim): each pick plays its best few seconds at 1.5× and moves on by itself; tap the video to watch that one normally
+- [ ] Reject a pick: a "Why?" bar appears for a few seconds; tap a reason or press 1–5; the row shows "Rejected · Shaky"
+- [ ] Open a rejected pick: "Why rejected?" buttons let you set or change the reason
+- [ ] Run "Continue a trip" on a GoPro trip with the drive connected: chapters split where you drove somewhere new
 
 **Not junk section (new in v0.3.5)**
 - [ ] Junk tab shows two buttons: Suggested junk (N) and Not junk (N)

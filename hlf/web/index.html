@@ -118,6 +118,44 @@
     opacity:0; transition:opacity .2s; pointer-events:none; white-space:nowrap; }
   .toast.show { opacity:1; }
   .keys { color:var(--faint); font-size:12px; text-align:center; margin-top:20px; }
+  .badge.strong { background:#162338; color:#9cc3ff; }
+  .lhead { display:flex; align-items:center; gap:8px; margin:10px 2px 2px; font-size:13px; font-weight:600; color:var(--ink); min-width:0; }
+  .lhead .l { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .lhead .n { color:var(--muted); font-weight:400; white-space:nowrap; }
+  .lhead .acts { margin-left:auto; display:flex; gap:6px; flex:none; }
+  .lhead button { min-height:32px; padding:3px 10px; font-size:12px; font-weight:500; }
+  .strip { margin-top:10px; display:grid; grid-template-columns:repeat(5, 1fr); gap:4px; }
+  @media (min-width:560px) { .strip { grid-template-columns:repeat(10, 1fr); } }
+  .strip .still { position:relative; aspect-ratio:16/9; overflow:hidden; cursor:pointer; border-radius:6px; background:#000;
+    outline:2px solid transparent; outline-offset:-2px; }
+  .strip .still img { width:100%; height:100%; object-fit:cover; display:block; }
+  .strip .still span { position:absolute; left:3px; bottom:2px; font-size:10px; color:#fff; text-shadow:0 0 3px #000; pointer-events:none; }
+  .strip .still.proposed { outline-color:rgba(255,255,255,.8); }
+  .strip .still.kept { outline-color:var(--keep); }
+  .strip .still.rejected img { opacity:.45; } .strip .still.rejected { outline-color:var(--rej); }
+  .strip .still.cur { outline-color:var(--acc); outline-width:3px; outline-offset:-3px; }
+  .tline { position:relative; height:8px; margin-top:6px; background:var(--s2); border-radius:4px; overflow:hidden; }
+  .tline i { position:absolute; top:0; bottom:0; }
+  .tline i.proposed { background:rgba(255,255,255,.6); } .tline i.kept { background:var(--keep); }
+  .tline i.rejected { background:var(--rej); opacity:.6; } .tline i.cur { background:var(--acc); }
+  .viewopts { display:flex; gap:6px; margin:18px 2px 0; align-items:center; flex-wrap:wrap; }
+  .viewopts button, .viewopts label { border:1px solid var(--line); border-radius:999px; padding:4px 12px; min-height:34px;
+    font-size:13px; color:var(--muted); background:none; display:flex; gap:6px; align-items:center; cursor:pointer; }
+  .viewopts .on { border-color:var(--acc); color:var(--ink); background:#162338; }
+  .strip-hint { font-size:12px; color:var(--faint); margin-top:4px; }
+  .skimtag { position:absolute; left:8px; bottom:8px; background:rgba(29,53,87,.9); color:#cfe1ff; font-size:12px;
+    padding:2px 8px; border-radius:999px; pointer-events:none; display:none; }
+  .skimtag.show { display:block; }
+  .reasons { display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin-top:10px; font-size:13px; color:var(--muted); }
+  .reasons button { min-height:34px; padding:4px 10px; font-size:13px; }
+  .reasonbar { position:fixed; left:0; right:0; bottom:calc(var(--bar) + 6px + env(safe-area-inset-bottom)); z-index:11;
+    display:none; justify-content:center; padding:0 10px; }
+  .reasonbar.show { display:flex; }
+  .reasonbar .in { background:var(--s3); border-radius:14px; padding:6px; display:flex; gap:4px; flex-wrap:wrap; justify-content:center;
+    align-items:center; box-shadow:0 6px 24px rgba(0,0,0,.5); max-width:600px; }
+  .reasonbar span { font-size:13px; color:var(--muted); padding:0 6px; }
+  .reasonbar button { min-height:40px; padding:4px 10px; font-size:13px; background:var(--s2); }
+  .reasonbar.show + .toast { bottom:calc(var(--bar) + 128px + env(safe-area-inset-bottom)); }
 </style>
 </head>
 <body>
@@ -135,7 +173,6 @@
     <button data-f="kept">Kept</button>
     <button data-f="rejected">Rejected</button>
     <button data-f="all">All</button>
-    <label><input type="checkbox" id="featured" checked> Top picks</label>
   </div>
   <div class="stats" id="stats"></div>
 </header>
@@ -146,6 +183,7 @@
   <button class="keep" onclick="decide('kept')">Keep</button>
   <button onclick="go(1)" title="Next (↓)">›</button>
 </div></div>
+<div class="reasonbar" id="reasonbar"><div class="in" id="reasonbar-in"></div></div>
 <div class="toast" id="toast"></div>
 <script>
 const $ = s => document.querySelector(s);
@@ -154,8 +192,13 @@ function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.ad
   clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 1600); }
 const PAGE = 10;
 const state = { trip:null, tab:'hl', filter:'proposed', items:[], cur:0, page:0, lanes:{}, sound:false, speed:1,
-                whole:false, adding:null, parts:[], legendKey:null, junkPage:0, junkView:'suggested', junkCounts:{} };
-try { state.sound = localStorage.getItem('hlf-sound') === '1'; state.speed = +localStorage.getItem('hlf-speed') || 1; } catch (e) {}
+                whole:false, adding:null, parts:[], legendKey:null, junkPage:0, junkView:'suggested', junkCounts:{},
+                order:'best', strongOnly:false, skim:false, skimHold:false, strip:null, reasonFor:null,
+                rv:{skim_s:3.5, skim_speed:1.5, reasons:{}} };
+try { state.sound = localStorage.getItem('hlf-sound') === '1'; state.speed = +localStorage.getItem('hlf-speed') || 1;
+  state.order = localStorage.getItem('hlf-order') || 'best'; state.strongOnly = localStorage.getItem('hlf-strong') === '1';
+  state.skim = localStorage.getItem('hlf-skim') === '1'; } catch (e) {}
+const save = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
 const SPEEDS = [0.5, 1, 1.5, 2];
 const api = (p, body) => fetch(p, body ? {method:'POST', headers:{'Content-Type':'application/json'},
   body:JSON.stringify(body)} : {}).then(r => r.json());
@@ -167,6 +210,7 @@ const thumb = s => `/media/frame/${s.clip_id}/${Math.floor((s.start_s + s.end_s)
 
 // ---------------------------------------------------------------- trips, tabs
 async function loadTrips() {
+  api('/api/review-settings').then(r => { if (r && !r.error) state.rv = r; });
   const trips = await api('/api/trips');
   $('#trip').innerHTML = trips.map(t => `<option>${esc(t.name)}</option>`).join('');
   if (!trips.length) { $('#main').innerHTML = '<div class="empty">No trips yet. Run <code>hlf</code> in Terminal to start one.</div>'; return; }
@@ -191,9 +235,9 @@ async function render() {
 
 // ---------------------------------------------------------------- highlights: one player + a list of 10
 async function renderHighlights() {
-  const feat = $('#featured').checked ? 1 : 0;
-  const items = await api(`/api/segments?trip=${encodeURIComponent(state.trip)}&status=${state.filter}&featured=${feat}`);
-  buildPlayer(items, '', `<div class="empty">${state.filter === 'proposed' ? 'Nothing left to review here.' : 'Nothing here.'}${feat ? '<br>Untick “Top picks” to see the rest.' : ''}</div>`);
+  const strong = state.strongOnly;
+  const items = await api(`/api/segments?trip=${encodeURIComponent(state.trip)}&status=${state.filter}&order=${state.order}${strong ? '&only=strong' : ''}`);
+  buildPlayer(items, '', `<div class="empty">${state.filter === 'proposed' ? 'Nothing left to review here.' : 'Nothing here.'}${strong ? '<br>Untick “Strong only” to see the maybes.' : ''}</div>`);
 }
 async function renderRescued() {   // clips you marked "not junk", played whole so you can keep what you want
   const [items] = await Promise.all([api(`/api/rescued?trip=${encodeURIComponent(state.trip)}`), junkCounts()]);
@@ -202,11 +246,12 @@ async function renderRescued() {   // clips you marked "not junk", played whole 
 }
 function buildPlayer(items, head, emptyHtml) {
   state.items = items; state.cur = 0; state.page = 0; state.adding = null;
-  if (!state.items.length) { $('#bar').classList.add('hidden'); $('#main').innerHTML = emptyHtml; return; }
+  if (!state.items.length) { $('#bar').classList.add('hidden'); $('#main').innerHTML = (head ? '' : `<div class="viewopts">
+      <label class="${state.strongOnly ? 'on' : ''}"><input type="checkbox" ${state.strongOnly ? 'checked' : ''} onchange="toggleStrong(this.checked)"> Strong only</label></div>`) + emptyHtml; return; }
   $('#bar').classList.remove('hidden');
   $('#main').innerHTML = head + `
     <div class="panel">
-      <div class="vwrap"><video id="player" playsinline preload="auto"></video><span class="vtime" id="time"></span></div>
+      <div class="vwrap"><video id="player" playsinline preload="auto"></video><span class="skimtag" id="skimtag">Skimming · tap the video to watch this one</span><span class="vtime" id="time"></span></div>
       <div class="controls">
         <button id="pp" onclick="playPause()" title="Play/pause (Space)">▶</button>
         <button onclick="restart()" title="Restart the highlight (R)">⟲</button>
@@ -216,38 +261,60 @@ function buildPlayer(items, head, emptyHtml) {
         <button id="spd" onclick="cycleSpeed(1)" title="Speed (&lt; &gt;)">1×</button>
         <button id="mode" onclick="toggleWhole()" title="Loop the highlight or play the whole clip (L)">Loop</button>
         <button onclick="rotate()" title="Rotate 90°">⟳</button>
+        ${items[0].rescue ? '' : '<button id="skimBtn" onclick="toggleSkim()" title="Skim: play the best few seconds of each pick at 1.5×, then move on (S)">Skim</button>'}
       </div>
       <div class="info" id="info"></div>
     </div>
+    ${head ? '' : `<div class="viewopts"><button id="orderBtn" onclick="toggleOrder()" title="Best first, or grouped by day and place">${state.order === 'story' ? '↕ By chapter' : '↕ Best first'}</button>
+      <label class="${state.strongOnly ? 'on' : ''}"><input type="checkbox" id="strongOnly" ${state.strongOnly ? 'checked' : ''} onchange="toggleStrong(this.checked)"> Strong only</label></div>`}
     <div class="listhead"><span id="count"></span><div class="pager">
       <button id="prevp" onclick="setPage(state.page-1)">‹ Prev</button><button id="nextp" onclick="setPage(state.page+1)">Next ›</button></div></div>
     <div class="list" id="list"></div>
-    <div class="keys">Space play · R restart · ← → 5 s · I / O set start / end here · Shift+← → move start · Option+← → move end · &lt; &gt; speed · M sound · L loop/whole · K keep · X reject · ↓ ↑ next/previous${items[0].rescue ? '' : ' · 1–5 rate'}<br>
-      Chart: tap to jump there · drag the white handles to change start and end</div>`;
+    <div class="keys">Space play · R restart · ← → 5 s · I / O set start / end here · Shift+← → move start · Option+← → move end · &lt; &gt; speed · M sound · L loop/whole · K keep · X reject · ↓ ↑ next/previous${items[0].rescue ? '' : ' · S skim · 1–5 rate (just after Reject: 1–5 says why)'}<br>
+      Chart: tap to jump there · drag the white handles to change start and end · Filmstrip: tap a still to watch from there</div>`;
   const v = $('#player');
   v.addEventListener('timeupdate', () => {
     const s = cur(); if (!s) return;
-    if (!state.whole && !v.paused && (v.currentTime >= s.end_s || v.currentTime < s.start_s - 0.5)) v.currentTime = s.start_s;
+    if (skimming() && !v.paused) {
+      const [a, b] = skimRange(s);
+      if (v.currentTime >= b) return skimNext();
+      if (v.currentTime < a - 0.5) v.currentTime = a;
+    } else if (!state.whole && !v.paused && (v.currentTime >= s.end_s || v.currentTime < s.start_s - 0.5)) v.currentTime = s.start_s;
     drawChart(v.currentTime); showTime();
   });
   v.addEventListener('play', () => {   // playing again from a paused end-of-highlight preview: loop from the start
     const s = cur(); if (s && !state.whole && v.currentTime >= s.end_s - 0.1) v.currentTime = s.start_s; ppIcon(); });
   v.addEventListener('pause', ppIcon);
-  v.addEventListener('click', playPause);
+  v.addEventListener('click', () => skimming() ? (hold(), play()) : playPause());
   v.addEventListener('loadedmetadata', applyRotation);
   swipe($('.vwrap'));
   chartInput();
-  speedLabel(); soundLabel();
+  speedLabel(); soundLabel(); skimLabel();
   select(0, false);
 }
 function setPage(p) {
   const n = Math.ceil(state.items.length / PAGE); state.page = Math.max(0, Math.min(n - 1, p)); renderList();
 }
+function listHead(i) {   // a section header before item i, when a section starts there (or at the top of a page)
+  const s = state.items[i], p = state.items[i - 1], top = i === state.page * PAGE;
+  if (s.rescue) return '';
+  if (state.order === 'story') {
+    if (!top && p && p.chapter === s.chapter) return '';
+    const ch = state.items.filter(x => x.chapter === s.chapter), todo = ch.filter(x => x.status === 'proposed').length;
+    const next = state.items.findIndex((x, k) => k > i && x.chapter !== s.chapter);
+    return `<div class="lhead"><span class="l">${esc(s.chapter_label || 'Chapter')}</span><span class="n">${ch.length} picks${todo ? `, ${todo} to review` : ''}</span>
+      <span class="acts">${next >= 0 ? `<button onclick="select(${next}, true)" title="Jump to the next chapter">Skip ›</button>` : ''}
+      ${todo ? `<button onclick="rejectChapter(${s.chapter})" title="Reject the picks still to review in this chapter">Reject rest</button>` : ''}</span></div>`;
+  }
+  if (!top && p && p.strength === s.strength) return '';
+  const n = state.items.filter(x => x.strength === s.strength).length;
+  return `<div class="lhead"><span class="l">${s.strength === 'strong' ? 'Strong picks' : 'Maybes'}</span><span class="n">${n}</span></div>`;
+}
 function renderList() {
   const a = state.page * PAGE, rows = state.items.slice(a, a + PAGE), n = state.items.length;
   $('#count').textContent = `${state.items[0] && state.items[0].rescue ? 'Clips' : 'Picks'} ${a + 1}–${a + rows.length} of ${n}`;
   $('#prevp').disabled = state.page === 0; $('#nextp').disabled = a + PAGE >= n;
-  $('#list').innerHTML = rows.map((s, k) => { const i = a + k; return `
+  $('#list').innerHTML = rows.map((s, k) => { const i = a + k; return listHead(i) + `
     <div class="item ${s.status === 'back' ? 'rejected' : s.status} ${i === state.cur ? 'cur' : ''}" onclick="select(${i}, true)">
       <img loading="lazy" src="${thumb(s)}" alt="" style="${rotOf(s) ? `transform:rotate(${rotOf(s)}deg)${rotOf(s) % 180 ? ' scale(.56)' : ''}` : ''}">
       <div><div class="t">${esc(s.caption || s.why || 'Moment')}</div>
@@ -256,25 +323,27 @@ function renderList() {
 }
 async function select(i, scroll) {
   i = Math.max(0, Math.min(state.items.length - 1, i));
-  state.cur = i; state.adding = null; state.legendKey = null; state.parts = [];
+  state.cur = i; state.adding = null; state.legendKey = null; state.parts = []; state.skimHold = false; state.strip = null;
   const p = Math.floor(i / PAGE); if (p !== state.page) state.page = p;
   renderList(); renderInfo();
   const s = cur(), v = $('#player');
   const src = `/media/proxy/${s.clip_id}.mp4`;
   if (v.getAttribute('src') !== src) { v.src = src; v.load(); }
   setWhole(false, true);
-  const go = () => { v.currentTime = s.start_s; v.playbackRate = state.speed; applyRotation(); play(); };
+  const go = () => { v.currentTime = skimming() ? skimRange(s)[0] : s.start_s; v.playbackRate = playRate(); applyRotation(); play(); };
   if (v.readyState >= 1 && v.getAttribute('src') === src) go(); else v.addEventListener('loadedmetadata', go, {once:true});
   v.muted = !state.sound || !s.has_audio; soundLabel();
   loadLanes(s.clip_id).then(() => { drawChart(); legend(); });
-  loadParts();
+  loadParts(); loadStrip(); skimLabel();
   if (scroll) window.scrollTo({top:0, behavior:'smooth'});
 }
 function go(d) { if (state.items.length) select(state.cur + d, false); }
 function badge(s) {
   if (s.rescue) return s.status === 'back' ? '<span class="badge rejected">Back in junk</span>'
     : s.kept_count ? `<span class="badge kept">Kept ${s.kept_count} part${s.kept_count > 1 ? 's' : ''}</span>` : '<span class="badge todo">To review</span>';
-  return s.status !== 'proposed' ? `<span class="badge ${s.status}">${s.status === 'kept' ? 'Kept' : 'Rejected'}</span>` : '';
+  const why = s.status === 'rejected' && s.reject_reason ? ' · ' + (state.rv.reasons[s.reject_reason] || s.reject_reason) : '';
+  return (s.strength === 'strong' && state.order === 'story' ? '<span class="badge strong">Strong</span> ' : '') +
+    (s.status !== 'proposed' ? `<span class="badge ${s.status}">${s.status === 'kept' ? 'Kept' : 'Rejected'}${esc(why)}</span>` : '');
 }
 function renderInfo() {
   const s = cur();
@@ -282,10 +351,13 @@ function renderInfo() {
     <div class="title">${esc(s.caption || s.why || 'Moment')} ${badge(s)}</div>
     <div class="meta">${esc(s.clip_name)} · ${esc(s.camera)} · <span id="range">${fmt(s.start_s)}–${fmt(s.end_s)}</span>${s.rescue ? ' · the range Keep will save' : ` · score ${(s.score||0).toFixed(2)}`}</div>
     ${s.caption && s.why ? `<div class="meta">${esc(s.why)}</div>` : ''}
+    ${s.rescue ? '' : `<div class="meta">${s.strength === 'strong' ? 'Strong pick' : 'Maybe'}${s.chapter_label ? ' · ' + esc(s.chapter_label) : ''}</div>`}
     ${s.claude_note ? `<div class="claude">Claude: ${esc(s.claude_note)}</div>` : ''}
     <div class="note-line" id="rotnote"></div>
     <canvas id="chart"></canvas>
+    <div id="stripbox"></div>
     <div class="legend" id="legend"></div><div class="legend-info" id="legend-info"></div>
+    ${s.status === 'rejected' && !s.rescue ? `<div class="reasons">Why rejected? ${reasonButtons(s, false)}</div>` : ''}
     <div class="parts" id="parts"></div>
     <details class="more"><summary>${s.rescue ? 'More: fine-tune the range' : 'More: fine-tune, rate, tags, note'}</summary><div class="more-body">
       <div class="nudge">
@@ -302,7 +374,7 @@ function renderInfo() {
   $('#bar .rej').classList.toggle('on', s.status === 'rejected' || s.status === 'back');
   rotNote();
   const c = $('#chart'); if (c && !c.dataset.bound) chartInput();
-  renderParts(); legend(); drawChart();   // the panel is rebuilt, so redraw everything in it
+  renderParts(); legend(); drawChart(); renderStrip();   // the panel is rebuilt, so redraw everything in it
 }
 
 // ---------------------------------------------------------------- decisions
@@ -316,6 +388,7 @@ async function decide(status) {
   if (s.rescue) return decideRescued(status);
   const was = s.status;
   await update({status: was === status ? 'proposed' : status});
+  if (s.status === 'rejected') askReason(s); else hideReasons();
   refreshTrips();
   if (was !== status && state.cur < state.items.length - 1) select(state.cur + 1, false);
   else { renderInfo(); renderList(); }
@@ -352,7 +425,7 @@ function showEdge(key) {   // pause on the exact frame at the start or end until
   drawChart(v.currentTime);
 }
 function setEdge(key, t) {   // move the start or end, then show it
-  const s = cur(), dur = s.clip_duration || 1e9; t = Math.max(0, Math.min(dur, +t.toFixed(2)));
+  hold(); const s = cur(), dur = s.clip_duration || 1e9; t = Math.max(0, Math.min(dur, +t.toFixed(2)));
   if (key === 'start_s' && t > s.end_s - 1) return toast('Start must be at least 1 s before the end');
   if (key === 'end_s' && t < s.start_s + 1) return toast('End must be at least 1 s after the start');
   s[key] = t;
@@ -370,14 +443,14 @@ function play() { const v = $('#player'); if (!v) return;
   v.play().catch(() => { if (!v.muted) { v.muted = true; soundLabel(); v.play().catch(()=>{}); } }); }
 function ppIcon() { const v = $('#player'); $('#pp').textContent = v.paused ? '▶' : '❚❚'; }
 function showTime() { const v = $('#player'), s = cur(); $('#time').textContent = `${fmt(v.currentTime)} / ${fmt(s.clip_duration || v.duration)}`; }
-function playPause() { const v = $('#player'); v.paused ? play() : v.pause(); }
-function restart() { const v = $('#player'); v.currentTime = cur().start_s; play(); }
-function jump(d) { const v = $('#player'), s = cur();
+function playPause() { const v = $('#player'); hold(); v.paused ? play() : v.pause(); }
+function restart() { const v = $('#player'); hold(); v.currentTime = cur().start_s; play(); }
+function jump(d) { const v = $('#player'), s = cur(); hold();
   const t = Math.min(Math.max(0, v.currentTime + d), (s.clip_duration || v.duration) - 0.1);
   if (!state.whole && (t < s.start_s || t > s.end_s)) setWhole(true);
   v.currentTime = t; drawChart(t); }
 function setWhole(on, quiet) { state.whole = on; const b = $('#mode'); if (b) { b.textContent = on ? 'Whole clip' : 'Loop'; b.classList.toggle('on', on); } }
-function toggleWhole() { setWhole(!state.whole); if (!state.whole) restart(); }
+function toggleWhole() { hold(); setWhole(!state.whole); if (!state.whole) restart(); }
 function toggleSound() {
   state.sound = !state.sound; try { localStorage.setItem('hlf-sound', state.sound ? '1' : '0'); } catch (e) {}
   const v = $('#player'); v.muted = !state.sound || !cur().has_audio; soundLabel(); if (v.paused) play();
@@ -388,7 +461,7 @@ function cycleSpeed(d) {
   const k = SPEEDS.indexOf(state.speed);
   state.speed = SPEEDS[((k < 0 ? 1 : k) + d + SPEEDS.length) % SPEEDS.length];
   try { localStorage.setItem('hlf-speed', String(state.speed)); } catch (e) {}
-  const v = $('#player'); if (v) { v.playbackRate = state.speed; v.preservesPitch = true; }
+  const v = $('#player'); if (v) { v.playbackRate = playRate(); v.preservesPitch = true; }
   speedLabel();
 }
 function speedLabel() { const b = $('#spd'); if (b) { b.textContent = state.speed + '×'; b.classList.toggle('on', state.speed !== 1); } }
@@ -398,6 +471,89 @@ function swipe(el) {
   el.addEventListener('touchend', e => { if (x0 == null) return; const dx = e.changedTouches[0].clientX - x0; x0 = null;
     if (Math.abs(dx) > 90) decide(dx > 0 ? 'kept' : 'rejected'); });
 }
+
+// ---------------------------------------------------------------- skim: the best few seconds of each pick, then the next
+const skimming = () => { const s = cur(); return state.skim && !state.skimHold && !state.whole && s && !s.rescue; };
+const playRate = () => skimming() ? Math.max(state.speed, state.rv.skim_speed || 1.5) : state.speed;
+function skimRange(s) {
+  const L = state.rv.skim_s || 3.5, pk = s.peak_s ?? (s.start_s + s.end_s) / 2;
+  const b = Math.min(s.end_s, Math.max(s.start_s, pk - L / 2) + L);
+  return [Math.max(s.start_s, b - L), b];
+}
+function skimNext() {
+  if (state.cur < state.items.length - 1) return select(state.cur + 1, false);
+  $('#player').pause(); toast('That was the last pick');
+}
+function hold() {   // you touched the player: stop skimming this pick and play it normally
+  if (!state.skim || state.skimHold) return;
+  state.skimHold = true; const v = $('#player'); if (v) v.playbackRate = state.speed; skimLabel();
+}
+function toggleSkim() {
+  state.skim = !state.skim; state.skimHold = false; save('hlf-skim', state.skim ? '1' : '0');
+  const v = $('#player'), s = cur(); if (s && v) { if (skimming()) v.currentTime = skimRange(s)[0]; v.playbackRate = playRate(); play(); }
+  skimLabel(); toast(state.skim ? 'Skim on: the best few seconds of each pick, then the next' : 'Skim off');
+}
+function skimLabel() { const b = $('#skimBtn'); if (b) b.classList.toggle('on', state.skim);
+  const t = $('#skimtag'); if (t) t.classList.toggle('show', !!skimming()); }
+
+// ---------------------------------------------------------------- filmstrip: stills across the whole video, picks marked
+async function loadStrip() {
+  const s = cur(); if (!s) return;
+  const d = await api(`/api/clip/${s.clip_id}/strip`); if (s !== cur()) return;
+  state.strip = d; renderStrip();
+}
+function renderStrip() {
+  const box = $('#stripbox'), s = cur(), d = state.strip; if (!box || !s) return;
+  if (!d || !d.frames) { box.innerHTML = ''; return; }
+  const dur = d.duration || s.clip_duration || 1, n = Math.min(10, d.frames), r = rotOf(s);
+  const style = r ? `transform:rotate(${r}deg)${r % 180 ? ' scale(.56)' : ''}` : '';
+  const picks = d.picks.map(p => p.id === s.id ? {...p, start_s:s.start_s, end_s:s.end_s, status:s.status, cur:true} : p);
+  const imgs = Array.from({length:n}, (_, i) => { const t = (i + .5) / n * dur, k = Math.min(d.frames, Math.floor(t) + 1);
+    const p = picks.find(q => q.cur && t >= q.start_s && t <= q.end_s) || picks.find(q => t >= q.start_s && t <= q.end_s);
+    return `<div class="still ${p ? (p.cur ? 'cur' : p.status) : ''}" onclick="stripJump(${t.toFixed(2)})" title="${fmt(t)}">
+      <img loading="lazy" src="/media/frame/${s.clip_id}/${k}.jpg" alt="" style="${style}"><span>${fmt(t).replace(/\.\d$/, '')}</span></div>`; }).join('');
+  const bands = picks.map(p => `<i class="${p.cur ? 'cur' : p.status}" style="left:${p.start_s / dur * 100}%;width:${Math.max(.6, (p.end_s - p.start_s) / dur * 100)}%"></i>`).join('');
+  const others = d.picks.filter(p => p.id !== s.id && p.status !== 'rejected').length;
+  box.innerHTML = `<div class="strip">${imgs}</div><div class="tline">${bands}</div>
+    <div class="strip-hint">Whole video · ${d.picks.length} pick${d.picks.length === 1 ? '' : 's'} marked${others ? ` (${others} more besides this one)` : ''} · tap a still to watch from there</div>`;
+}
+function stripJump(t) { const v = $('#player'); hold(); setWhole(true); v.currentTime = t; drawChart(t); play(); }
+
+// ---------------------------------------------------------------- reject reasons (one tap, optional)
+function reasonButtons(s, numbered) {
+  return Object.entries(state.rv.reasons || {}).map(([k, label], i) =>
+    `<button class="${s.reject_reason === k ? 'on' : ''}" onclick="setReason(${s.id}, '${k}')">${numbered ? (i + 1) + ' ' : ''}${esc(label)}</button>`).join('');
+}
+let reasonTimer = null;
+function askReason(s) {
+  if (s.rescue || !Object.keys(state.rv.reasons || {}).length) return;
+  state.reasonFor = s; $('#reasonbar-in').innerHTML = `<span>Why?</span>${reasonButtons(s, true)}`;
+  $('#reasonbar').classList.add('show'); clearTimeout(reasonTimer); reasonTimer = setTimeout(hideReasons, 6000);
+}
+function hideReasons() { state.reasonFor = null; const b = $('#reasonbar'); if (b) b.classList.remove('show'); }
+async function setReason(id, k) {
+  const s = state.items.find(x => x.id === id); if (!s) return;
+  const reason = s.reject_reason === k ? null : k;
+  const r = await api(`/api/segment/${id}`, {reject_reason: reason}); Object.assign(s, r);
+  hideReasons(); toast(reason ? `Noted: ${state.rv.reasons[reason]}` : 'Reason cleared');
+  if (s === cur()) renderInfo(); renderList();
+}
+async function rejectChapter(ch) {
+  const ids = state.items.filter(x => x.chapter === ch && x.status === 'proposed' && !x.rescue).map(x => x.id);
+  if (!ids.length || !confirm(`Reject the ${ids.length} pick${ids.length > 1 ? 's' : ''} still to review in this chapter?`)) return;
+  const r = await api('/api/segments/bulk', {ids, status:'rejected'});
+  const done = new Set(r.updated || []);
+  state.items.forEach(x => { if (done.has(x.id)) x.status = 'rejected'; });
+  refreshTrips(); toast(`Rejected ${done.size}`);
+  const s = cur();
+  if (s && s.chapter === ch) { const next = state.items.findIndex(x => x.chapter > ch); if (next >= 0) return select(next, true); }
+  renderInfo(); renderList();
+}
+function toggleOrder() {
+  state.order = state.order === 'story' ? 'best' : 'story'; save('hlf-order', state.order); orderLabel(); render();
+}
+function orderLabel() { const b = $('#orderBtn'); if (b) b.textContent = state.order === 'story' ? '↕ By chapter' : '↕ Best first'; }
+function toggleStrong(on) { state.strongOnly = on; save('hlf-strong', on ? '1' : '0'); render(); }
 
 // ---------------------------------------------------------------- rotation (degrees clockwise to show it upright)
 const rotOf = s => ((s.rotation_user ?? s.rotation_auto) || 0) % 360;
@@ -474,7 +630,7 @@ function chartInput() {
     return Math.min(Math.max(0, (e.clientX - r.left) / r.width * dur), dur); };
   const xOf = (e, t) => { const r = c.getBoundingClientRect(); return t / (cur().clip_duration || 1) * r.width + r.left; };
   c.addEventListener('pointerdown', e => {
-    const s = cur(); const near = t => Math.abs(xOf(e, t) - e.clientX) <= 14;
+    hold(); const s = cur(); const near = t => Math.abs(xOf(e, t) - e.clientX) <= 14;
     drag = near(s.start_s) ? 'start_s' : near(s.end_s) ? 'end_s' : 'seek';
     c.setPointerCapture(e.pointerId); move(e);
   });
@@ -508,7 +664,7 @@ function renderParts() {
       <button class="on" onclick="savePart()">Save part</button><button onclick="cancelPart()">Cancel</button></div></div>`
     : (s.rescue && !state.parts.length ? '' : `<div class="row"><button onclick="startPart()">+ Keep another part of this video</button></div>`));
 }
-function startPart() { const v = $('#player'), s = cur(), dur = s.clip_duration || v.duration;
+function startPart() { hold(); const v = $('#player'), s = cur(), dur = s.clip_duration || v.duration;
   let a = v.currentTime; if (!s.rescue && a >= s.start_s && a <= s.end_s) a = Math.min(s.end_s, dur - 1);
   if (s.rescue) a = Math.min(a, Math.max(0, dur - 3));
   state.adding = {a: +a.toFixed(2), b: +Math.min(a + 5, dur).toFixed(2)}; setWhole(true); renderParts(); drawChart(); }
@@ -542,7 +698,9 @@ document.addEventListener('keydown', e => {
     e.preventDefault(); nudge(e.shiftKey ? 'start_s' : 'end_s', e.key === 'ArrowLeft' ? -1 : 1); return; }
   if (e.code === 'KeyI' && !e.altKey) { e.preventDefault(); setEdge('start_s', $('#player').currentTime); return; }
   if (e.code === 'KeyO' && !e.altKey) { e.preventDefault(); setEdge('end_s', $('#player').currentTime); return; }
-  const map = {k:()=>decide('kept'), x:()=>decide('rejected'), ' ':playPause, r:restart,
+  if (state.reasonFor && /^[1-5]$/.test(e.key)) {   // just rejected: 1–5 says why
+    const k = Object.keys(state.rv.reasons || {})[+e.key - 1]; if (k) { e.preventDefault(); setReason(state.reasonFor.id, k); } return; }
+  const map = {k:()=>decide('kept'), x:()=>decide('rejected'), ' ':playPause, r:restart, s:toggleSkim,
     ArrowLeft:()=>jump(-5), ArrowRight:()=>jump(5), m:toggleSound, l:toggleWhole,
     '>':()=>cycleSpeed(1), '<':()=>cycleSpeed(-1), '.':()=>cycleSpeed(1), ',':()=>cycleSpeed(-1),
     ArrowDown:()=>go(1), n:()=>go(1), ArrowUp:()=>go(-1), p:()=>go(-1),
@@ -612,7 +770,7 @@ document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => {
 document.querySelectorAll('[data-f]').forEach(b => b.onclick = () => {
   document.querySelectorAll('[data-f]').forEach(x => x.classList.toggle('on', x === b));
   state.filter = b.dataset.f; render(); });
-$('#featured').onchange = render;
+
 $('#trip').onchange = e => { state.trip = e.target.value; state.junkPage = 0; e.target.blur(); render(); };
 window.addEventListener('resize', () => drawChart());
 loadTrips();

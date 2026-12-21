@@ -63,7 +63,10 @@ CREATE TABLE IF NOT EXISTS segments (
   status TEXT DEFAULT 'proposed',     -- proposed|kept|rejected
   rating INTEGER, caption TEXT, note TEXT, claude_note TEXT,
   tags TEXT DEFAULT '[]',
-  created_at REAL
+  created_at REAL,
+  strength TEXT,                      -- strong|maybe (set when scored)
+  peak_s REAL,                        -- the best second, for skim mode
+  reject_reason TEXT                  -- boring|shaky|duplicate|framing|wrong_activity
 );
 CREATE TABLE IF NOT EXISTS decisions (
   id INTEGER PRIMARY KEY,
@@ -92,6 +95,9 @@ ADDED_COLUMNS = [
     ("clips", "rotation_user", "INTEGER"),
     ("clips", "rotation_why", "TEXT"),
     ("clips", "rescued_at", "REAL"),
+    ("segments", "strength", "TEXT"),
+    ("segments", "peak_s", "REAL"),
+    ("segments", "reject_reason", "TEXT"),
 ]
 
 
