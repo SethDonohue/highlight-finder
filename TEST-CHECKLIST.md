@@ -1,4 +1,4 @@
-# Mac test checklist (v0.4.0)
+# Mac test checklist (v0.5.0)
 
 **Install (one line)**
 - [ ] Paste in Terminal: `curl -fsSL https://raw.githubusercontent.com/SethDonohue/highlight-finder/main/install.sh | bash`
@@ -12,6 +12,18 @@
 - [ ] Try Enter on the folder question (says it's required), `?` (more help) and `b` (goes back)
 - [ ] Trip name default makes sense (not "DCIM" or "100GOPRO"); activity accepts a number or a name
 - [ ] The summary shows free space and a `hlf run ...` command; Enter starts it
+
+**Firmer picks (new in v0.5.0)**
+- [ ] Update, then "Continue a trip" (drive connected for GoPro trips). It ends with "Strong picks: N (named moments ...: N); look-alikes folded: N"
+- [ ] GoPro MTB/snow footage: jumps show as "jump (0.6 s in the air)" first in the why line, and are strong
+- [ ] GoPro driving: "sudden stop from 50 km/h", "burst of speed", "top speed", "stopped after moving (look here)" where they happened
+- [ ] Phone clips: "camera settles on a view" after walking or panning, then holding still
+- [ ] Shaky handheld or bumpy-road picks are no longer called "lots happening on screen"
+- [ ] Maybes that are weak on fixed scales say "Maybe (below the fixed bar)"; nothing is missing from All
+- [ ] Long clips (10+ minutes) have more than 5 picks when they deserve it
+- [ ] The same view picked several times: one row with "+N similar"; tap it to see them, and "− hide similar" to fold again
+- [ ] Keep that row: "Reject the N look-alikes too?" appears; Reject N marks them Rejected · Duplicate
+- [ ] Your earlier keeps, rejects and trims are still there after the re-score
 
 **Faster review (new in v0.4.0)**
 - [ ] Under the chart: 10 stills across the whole video (5 per row on the phone), outlined where picks are, and a thin bar with each pick's range (blue = this one)

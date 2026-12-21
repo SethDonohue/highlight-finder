@@ -66,3 +66,16 @@ def upside_down_footage(tmp_path_factory) -> Path:
     ff("-filter_complex", scene, "-t", "20", *x264, str(d / "20261006_090000.mp4"))
     ff("-filter_complex", scene + ",hflip,vflip", "-t", "20", *x264, str(d / "20261006_093000.mp4"))
     return d.parent
+
+
+@pytest.fixture(scope="session")
+def lookalike_footage(tmp_path_factory) -> Path:
+    """One colorful view held for 40 s (its picks look alike) and a gray, busy test pattern."""
+    d = tmp_path_factory.mktemp("lookalike") / "day1"
+    d.mkdir()
+    x264 = ["-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p"]
+    ff("-f", "lavfi", "-i", "smptehdbars=size=640x360:rate=30:duration=40", "-vf", "noise=alls=6:allf=t",
+       *x264, str(d / "20261006_100000.mp4"))
+    ff("-f", "lavfi", "-i", "testsrc2=size=640x360:rate=30:duration=40", "-vf", "hue=s=0", *x264,
+       str(d / "20261006_100200.mp4"))
+    return d.parent

@@ -24,7 +24,8 @@ from .media import IS_MAC
 
 # Bump when a stage starts producing new fields; older results are topped up on the next run.
 TELEMETRY_V = "v4"   # v2: rough terrain, GPS turns; v3: gravity direction (upside-down check); v4: position, jolts
-SIGNALS_V = "v3"     # v2: scenery, new scenery, steadiness; v3: open view at the bottom (upside-down check)
+SIGNALS_V = "v4"     # v2: scenery, new scenery, steadiness; v3: open view at the bottom (upside-down check);
+                     # v4: camera movement vs movement in the picture, shake from camera jitter
 
 
 def is_current(con, clip_id: int, stage: str) -> bool:
@@ -174,6 +175,61 @@ def _scenery(rgb: np.ndarray) -> tuple[float, float, float, float]:
     return colorful, contrast, _open_view(top, contrast), _open_view(y[-band:][::-1], contrast)
 
 
+def _shifts(a: np.ndarray, b: np.ndarray, win: np.ndarray, k: int = 3) -> list[tuple[int, int]]:
+    """Candidate whole-picture shifts (dx, dy) lining frame a up with frame b: the strongest phase-correlation
+    peaks, plus "the camera didn't move"."""
+    fa, fb = np.fft.rfft2((a - a.mean()) * win), np.fft.rfft2((b - b.mean()) * win)
+    r = fb * np.conj(fa)
+    r = np.fft.irfft2(r / (np.abs(r) + 1e-6), s=a.shape)
+    h, w = a.shape
+    out = [(0, 0)]
+    for idx in np.argsort(r, axis=None)[::-1][:k]:
+        dy, dx = np.unravel_index(int(idx), r.shape)
+        d = (int(dx - w if dx > w // 2 else dx), int(dy - h if dy > h // 2 else dy))
+        if abs(d[0]) <= 16 and abs(d[1]) <= 9 and d not in out:   # further than that: a cut or a whip
+            out.append(d)
+    return out
+
+
+def _residual(a: np.ndarray, b: np.ndarray, dx: int, dy: int) -> float:
+    """How different the frames still are once a is shifted by (dx, dy); overall brightness ignored."""
+    h, w = a.shape
+    ya, yb = slice(max(0, -dy), h - max(0, dy)), slice(max(0, dy), h - max(0, -dy))
+    xa, xb = slice(max(0, -dx), w - max(0, dx)), slice(max(0, dx), w - max(0, -dx))
+    oa, ob = a[ya, xa], b[yb, xb]
+    if oa.size < 200:
+        return float("inf")
+    return float(np.abs((ob - ob.mean()) - (oa - oa.mean())).mean())
+
+
+def _camera_motion(frames: np.ndarray, n: int, sf: int):
+    """Per second: how far the camera moves (pixels per frame at 64 px wide), how much is still changing
+    after lining the frames up (things moving in the picture), and camera jitter (shake: the shift
+    changing direction from frame to frame, unlike a smooth pan or drive)."""
+    cam, subj, jit = (np.full(n, np.nan) for _ in range(3))
+    if len(frames) < 2:
+        return cam, subj, jit
+    win = np.outer(np.hanning(frames.shape[1]), np.hanning(frames.shape[2])).astype(np.float32)
+    shifts = np.zeros((len(frames), 2))
+    resid = np.full(len(frames), np.nan)
+    for k in range(1, len(frames)):
+        a, b = frames[k - 1], frames[k]
+        best = min(((_residual(a, b, dx, dy), (dx, dy)) for dx, dy in _shifts(a, b, win)), key=lambda t: t[0])
+        shifts[k] = best[1]
+        if np.isfinite(best[0]):
+            resid[k] = best[0]
+    mag = np.hypot(shifts[:, 0], shifts[:, 1])
+    dv = np.concatenate([[0.0], np.hypot(*np.diff(shifts, axis=0).T)])
+    for s in range(n):
+        sl = slice(max(1, s * sf), (s + 1) * sf)
+        if mag[sl].size:
+            cam[s] = mag[sl].mean()
+            r = resid[sl]
+            subj[s] = np.nanmean(r) if np.isfinite(r).any() else np.nan
+            jit[s] = dv[sl].mean() / (mag[sl].mean() + 1.0)
+    return cam, subj, jit
+
+
 def _novelty(thumbs: np.ndarray, near: int = 8, far: int = 60) -> np.ndarray:
     """How unlike anything in the previous minute each second looks (0 = seen it, higher = new).
     Seconds just before are skipped so steady driving through the same view doesn't count as new."""
@@ -211,7 +267,11 @@ def run_signals(con, home: Path, clip, settings) -> None:
             w = diffs[max(1, s * sf - 1):(s + 1) * sf + 1]
             if w.size >= 3:
                 shake[s] = float(np.abs(np.diff(w)).mean() / (w.mean() + 2.0))
+    cam, subj, jit = _camera_motion(frames, n, sf)
+    if np.isfinite(jit).any():
+        shake = np.where(np.isfinite(jit), jit, shake)
     sig["brightness"], sig["motion"], sig["shake"] = bright, motion, shake
+    sig["cam_motion"], sig["subject_motion"] = cam, subj
 
     sharp, colorful, contrast, open_, open_bottom = (np.full(n, np.nan) for _ in range(5))
     jpgs = sorted(d["frames_clip"].glob("*.jpg"))

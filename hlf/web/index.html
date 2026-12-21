@@ -155,6 +155,8 @@
     align-items:center; box-shadow:0 6px 24px rgba(0,0,0,.5); max-width:600px; }
   .reasonbar span { font-size:13px; color:var(--muted); padding:0 6px; }
   .reasonbar button { min-height:40px; padding:4px 10px; font-size:13px; background:var(--s2); }
+  .item.similar { margin-left:22px; }
+  .sim { min-height:32px; padding:2px 10px; font-size:12px; margin-left:6px; border-radius:999px; }
   .reasonbar.show + .toast { bottom:calc(var(--bar) + 128px + env(safe-area-inset-bottom)); }
 </style>
 </head>
@@ -193,7 +195,7 @@ function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.ad
 const PAGE = 10;
 const state = { trip:null, tab:'hl', filter:'proposed', items:[], cur:0, page:0, lanes:{}, sound:false, speed:1,
                 whole:false, adding:null, parts:[], legendKey:null, junkPage:0, junkView:'suggested', junkCounts:{},
-                order:'best', strongOnly:false, skim:false, skimHold:false, strip:null, reasonFor:null,
+                order:'best', strongOnly:false, skim:false, skimHold:false, strip:null, reasonFor:null, all:[], expanded:new Set(),
                 rv:{skim_s:3.5, skim_speed:1.5, reasons:{}} };
 try { state.sound = localStorage.getItem('hlf-sound') === '1'; state.speed = +localStorage.getItem('hlf-speed') || 1;
   state.order = localStorage.getItem('hlf-order') || 'best'; state.strongOnly = localStorage.getItem('hlf-strong') === '1';
@@ -244,7 +246,28 @@ async function renderRescued() {   // clips you marked "not junk", played whole 
   buildPlayer(items, junkTabs() + `<div class="meta" style="margin:0 2px 12px">Clips you marked “Not junk”, newest first. Each plays whole: trim it (handles, I/O) and Keep, add more parts, or Reject to send it back to junk.</div>`,
     junkTabs() + '<div class="empty">No rescued clips yet. Tap “Not junk” on a suggested junk clip and it shows up here to review.</div>');
 }
+function foldItems(all) {   // look-alike picks sit under the best one, shown when you tap "+N similar"
+  const present = new Set(all.map(x => x.id)), kids = {};
+  all.forEach(x => { x._follower = false; if (x.look_group && present.has(x.look_group)) (kids[x.look_group] ||= []).push(x); });
+  const out = [];
+  all.forEach(x => {
+    if (x.look_group && present.has(x.look_group)) return;
+    x.similar = (kids[x.id] || []).length; out.push(x);
+    if (x.similar && state.expanded.has(x.id)) kids[x.id].forEach(k => { k._follower = true; out.push(k); });
+  });
+  return out;
+}
+function toggleSimilar(id, e) {
+  if (e) e.stopPropagation();
+  const keep = cur();
+  state.expanded.has(id) ? state.expanded.delete(id) : state.expanded.add(id);
+  state.items = foldItems(state.all);
+  const i = state.items.indexOf(keep);
+  if (i < 0) return select(state.items.findIndex(x => x.id === id), false);
+  state.cur = i; renderList();
+}
 function buildPlayer(items, head, emptyHtml) {
+  state.all = items; items = foldItems(items);
   state.items = items; state.cur = 0; state.page = 0; state.adding = null;
   if (!state.items.length) { $('#bar').classList.add('hidden'); $('#main').innerHTML = (head ? '' : `<div class="viewopts">
       <label class="${state.strongOnly ? 'on' : ''}"><input type="checkbox" ${state.strongOnly ? 'checked' : ''} onchange="toggleStrong(this.checked)"> Strong only</label></div>`) + emptyHtml; return; }
@@ -296,8 +319,9 @@ function setPage(p) {
   const n = Math.ceil(state.items.length / PAGE); state.page = Math.max(0, Math.min(n - 1, p)); renderList();
 }
 function listHead(i) {   // a section header before item i, when a section starts there (or at the top of a page)
-  const s = state.items[i], p = state.items[i - 1], top = i === state.page * PAGE;
-  if (s.rescue) return '';
+  const s = state.items[i], top = i === state.page * PAGE;
+  if (s.rescue || (s._follower && !top)) return '';
+  let p = null; for (let k = i - 1; k >= 0; k--) if (!state.items[k]._follower) { p = state.items[k]; break; }
   if (state.order === 'story') {
     if (!top && p && p.chapter === s.chapter) return '';
     const ch = state.items.filter(x => x.chapter === s.chapter), todo = ch.filter(x => x.status === 'proposed').length;
@@ -315,10 +339,10 @@ function renderList() {
   $('#count').textContent = `${state.items[0] && state.items[0].rescue ? 'Clips' : 'Picks'} ${a + 1}–${a + rows.length} of ${n}`;
   $('#prevp').disabled = state.page === 0; $('#nextp').disabled = a + PAGE >= n;
   $('#list').innerHTML = rows.map((s, k) => { const i = a + k; return listHead(i) + `
-    <div class="item ${s.status === 'back' ? 'rejected' : s.status} ${i === state.cur ? 'cur' : ''}" onclick="select(${i}, true)">
+    <div class="item ${s.status === 'back' ? 'rejected' : s.status} ${i === state.cur ? 'cur' : ''} ${s._follower ? 'similar' : ''}" onclick="select(${i}, true)">
       <img loading="lazy" src="${thumb(s)}" alt="" style="${rotOf(s) ? `transform:rotate(${rotOf(s)}deg)${rotOf(s) % 180 ? ' scale(.56)' : ''}` : ''}">
       <div><div class="t">${esc(s.caption || s.why || 'Moment')}</div>
-        <div class="m">${esc(s.clip_name)} · ${fmt(s.start_s)}–${fmt(s.end_s)} ${badge(s)}</div></div>
+        <div class="m">${esc(s.clip_name)} · ${fmt(s.start_s)}–${fmt(s.end_s)} ${badge(s)}${s.similar ? `<button class="sim" onclick="toggleSimilar(${s.id}, event)" title="Picks that look just like this one">${state.expanded.has(s.id) ? '− hide similar' : '+' + s.similar + ' similar'}</button>` : ''}${s._follower ? ' <span class="badge todo">looks like the one above</span>' : ''}</div></div>
     </div>`; }).join('');
 }
 async function select(i, scroll) {
@@ -351,7 +375,7 @@ function renderInfo() {
     <div class="title">${esc(s.caption || s.why || 'Moment')} ${badge(s)}</div>
     <div class="meta">${esc(s.clip_name)} · ${esc(s.camera)} · <span id="range">${fmt(s.start_s)}–${fmt(s.end_s)}</span>${s.rescue ? ' · the range Keep will save' : ` · score ${(s.score||0).toFixed(2)}`}</div>
     ${s.caption && s.why ? `<div class="meta">${esc(s.why)}</div>` : ''}
-    ${s.rescue ? '' : `<div class="meta">${s.strength === 'strong' ? 'Strong pick' : 'Maybe'}${s.chapter_label ? ' · ' + esc(s.chapter_label) : ''}</div>`}
+    ${s.rescue ? '' : `<div class="meta">${s.strength === 'strong' ? 'Strong pick' : 'Maybe'}${s.strength !== 'strong' && s.abs_score != null && state.rv.abs_bar != null && s.abs_score < state.rv.abs_bar ? ' (below the fixed bar)' : ''}${s.similar ? ` · ${s.similar} look-alike${s.similar > 1 ? 's' : ''} folded under it` : ''}${s.chapter_label ? ' · ' + esc(s.chapter_label) : ''}</div>`}
     ${s.claude_note ? `<div class="claude">Claude: ${esc(s.claude_note)}</div>` : ''}
     <div class="note-line" id="rotnote"></div>
     <canvas id="chart"></canvas>
@@ -388,7 +412,7 @@ async function decide(status) {
   if (s.rescue) return decideRescued(status);
   const was = s.status;
   await update({status: was === status ? 'proposed' : status});
-  if (s.status === 'rejected') askReason(s); else hideReasons();
+  if (s.status === 'rejected') askReason(s); else if (s.status === 'kept') askLookalikes(s); else hideReasons();
   refreshTrips();
   if (was !== status && state.cur < state.items.length - 1) select(state.cur + 1, false);
   else { renderInfo(); renderList(); }
@@ -538,12 +562,26 @@ async function setReason(id, k) {
   hideReasons(); toast(reason ? `Noted: ${state.rv.reasons[reason]}` : 'Reason cleared');
   if (s === cur()) renderInfo(); renderList();
 }
+function askLookalikes(s) {
+  const kids = state.all.filter(x => x.look_group === s.id && x.status === 'proposed'); if (!kids.length) return hideReasons();
+  state.reasonFor = null;
+  $('#reasonbar-in').innerHTML = `<span>Reject the ${kids.length} look-alike${kids.length > 1 ? 's' : ''} too?</span>
+    <button onclick="rejectLookalikes(${s.id})">Reject ${kids.length}</button><button onclick="hideReasons()">Keep them to review</button>`;
+  $('#reasonbar').classList.add('show'); clearTimeout(reasonTimer); reasonTimer = setTimeout(hideReasons, 8000);
+}
+async function rejectLookalikes(id) {
+  const ids = state.all.filter(x => x.look_group === id && x.status === 'proposed').map(x => x.id);
+  const r = await api('/api/segments/bulk', {ids, status:'rejected', reject_reason:'duplicate'});
+  const done = new Set(r.updated || []);
+  state.all.forEach(x => { if (done.has(x.id)) { x.status = 'rejected'; x.reject_reason = 'duplicate'; } });
+  hideReasons(); refreshTrips(); toast(`Rejected ${done.size} look-alike${done.size === 1 ? '' : 's'}`); renderList();
+}
 async function rejectChapter(ch) {
-  const ids = state.items.filter(x => x.chapter === ch && x.status === 'proposed' && !x.rescue).map(x => x.id);
+  const ids = state.all.filter(x => x.chapter === ch && x.status === 'proposed' && !x.rescue).map(x => x.id);
   if (!ids.length || !confirm(`Reject the ${ids.length} pick${ids.length > 1 ? 's' : ''} still to review in this chapter?`)) return;
   const r = await api('/api/segments/bulk', {ids, status:'rejected'});
   const done = new Set(r.updated || []);
-  state.items.forEach(x => { if (done.has(x.id)) x.status = 'rejected'; });
+  state.all.forEach(x => { if (done.has(x.id)) x.status = 'rejected'; });
   refreshTrips(); toast(`Rejected ${done.size}`);
   const s = cur();
   if (s && s.chapter === ch) { const next = state.items.findIndex(x => x.chapter > ch); if (next >= 0) return select(next, true); }

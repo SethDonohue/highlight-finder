@@ -66,7 +66,10 @@ CREATE TABLE IF NOT EXISTS segments (
   created_at REAL,
   strength TEXT,                      -- strong|maybe (set when scored)
   peak_s REAL,                        -- the best second, for skim mode
-  reject_reason TEXT                  -- boring|shaky|duplicate|framing|wrong_activity
+  reject_reason TEXT,                 -- boring|shaky|duplicate|framing|wrong_activity
+  abs_score REAL,                     -- strength on fixed scales (see settings "absolute")
+  event TEXT,                         -- jump|crash|stop|burst|top_speed|pulled_over|settle
+  look_group INTEGER                  -- the best pick it looks like (folded under it in review)
 );
 CREATE TABLE IF NOT EXISTS decisions (
   id INTEGER PRIMARY KEY,
@@ -98,6 +101,9 @@ ADDED_COLUMNS = [
     ("segments", "strength", "TEXT"),
     ("segments", "peak_s", "REAL"),
     ("segments", "reject_reason", "TEXT"),
+    ("segments", "abs_score", "REAL"),
+    ("segments", "event", "TEXT"),
+    ("segments", "look_group", "INTEGER"),
 ]
 
 

@@ -78,6 +78,30 @@ DEFAULTS: dict = {
         "peak_pct": 85, "grow_pct": 60, "min_s": 4, "max_s": 20,
         "lead_s": 2.0, "tail_s": 1.5, "merge_gap_s": 3.0, "max_merged_s": 30,
         "max_per_clip": 5, "featured_per_day": 40, "smooth_s": 3,
+        "picks_per_min": 0.5,     # long clips earn more picks: at least max_per_clip, else this many per minute
+    },
+    # A fixed bar beside the trip-relative one: how strong a moment is on fixed scales (not compared with the
+    # rest of the trip). Picks below it are labelled "maybe", never hidden. Scales are [nothing, plenty].
+    "absolute": {
+        "bar": 0.3,
+        "sound_db": [4, 12],        # dB louder than the surrounding 30 s
+        "colorful": [20, 60],       # Hasler-Suesstrunk colorfulness (15 slightly, 33 moderately, 59 quite colorful)
+        "open": [0, 0.4],           # share of the top of the picture that is open sky
+        "accel_g": [0.1, 0.5],      # GoPro shake (g)
+        "airtime_s": [0, 0.4],
+        "subject": [2.5, 12],       # change in the picture after lining frames up (0-255)
+        "novelty": [0.04, 0.16],
+        "rough_g": [0.08, 0.35],
+    },
+    # Named moments, ranked above general intensity (GoPro sensors; "camera settles" for any camera)
+    "events": {
+        "bonus": 0.35, "window_s": 3,
+        "jump_air_s": 0.3,          # seconds in the air
+        "crash_g": 3.5,             # a jolt this hard, then (nearly) stopped
+        "stop_drop_ms": 5.0,        # speed falls this much (m/s) within 3 s, to under 1.5 m/s
+        "burst_ms": 5.0,            # speed rises this much within 3 s
+        "top_speed_ms": 8.0,        # a clip's top speed counts if at least this and the trip's top 5%
+        "settle_cam": 1.5,          # camera moving this much (px/frame) for 8 s, then still for 3 s
     },
     "review": {
         "strong_share": 0.35,     # each day's best picks (by score) labelled strong; the rest are maybes
@@ -85,6 +109,7 @@ DEFAULTS: dict = {
         "chapter_move_km": 2.0,   # so does moving this far between videos (GoPro GPS)
         "skim_s": 3.5,            # skim mode plays this much around each pick's best second
         "skim_speed": 1.5,
+        "lookalike_dist": 0.05,   # scenery picks this alike (0-1, small stills) are folded under the best one
     },
     "airtime": {"low_g": 0.35, "min_s": 0.3},
     "bonus": {"hilight": 0.4, "hilight_window_s": 5},

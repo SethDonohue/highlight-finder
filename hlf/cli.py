@@ -63,6 +63,12 @@ def cmd_score(a):
           f"{r.get('suggested_reject', 0)} clips suggested as junk.")
     if r.get("judged") and len(config.activities(trip["profile"])) > 1:
         print("Judged as: " + ", ".join(f"{k} {v} clips" for k, v in r["judged"].items()))
+    if r.get("segments"):
+        strong, events = con.execute(
+            "SELECT SUM(strength='strong'), SUM(event IS NOT NULL) FROM segments s JOIN clips c ON c.id=s.clip_id "
+            "WHERE c.trip_id=? AND s.status='proposed'", (trip["id"],)).fetchone()
+        print(f"Strong picks: {strong or 0} (named moments like jumps or stops: {events or 0}); "
+              f"look-alikes folded: {r.get('folded', 0)}.")
 
 
 def cmd_run(a):

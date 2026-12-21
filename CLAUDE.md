@@ -28,6 +28,7 @@ Design: the "Trip Footage Highlight Finder - Program Spec" (kept in the owner's 
 - The workflow tests on Linux, builds the wheel and a source zip, and publishes the GitHub Release. It refuses a tag that doesn't match `__version__` or already exists.
 - Always send the owner the link to the release page, the one-line install/upgrade command, and what to test on the Mac.
 - Activities: weights per activity in `config.py` (`profiles`, `profile_notes`); a trip stores a comma list. Scoring judges each clip by its best-fitting activity against that activity's own bar. New signals bump `SIGNALS_V`/`TELEMETRY_V` in `analyze.py` so older trips are topped up.
+- Pick strength: `review.strong_share` (top of each day) and `absolute.bar` (fixed scales in `absolute`) decide strong vs maybe; named moments come from `score._events` (`events` settings) and are always strong. Scenery look-alikes fold via `segments.look_group` (`review.lookalike_dist`).
 - Guided mode (`hlf` alone) lives in `hlf/guide.py`; keep it in step with new commands and phases (for example, wire the Final cut menu item when Phase 4 lands).
 - Install or upgrade on the Mac: `curl -fsSL https://raw.githubusercontent.com/SethDonohue/highlight-finder/main/install.sh | bash` (`install.sh` in this repo; it installs into `~/.highlight-finder/venv` and links `hlf` into Homebrew's bin). The working folder `~/HighlightFinder` and its index survive upgrades.
 

@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.5.0 (2026-12-20)
+Firmer picks: fewer dull ones near the top, named moments first, look-alikes folded.
+- **Named moments (GoPro):** jumps (with seconds in the air), crashes (a hard jolt, then stopped), sudden stops, bursts of speed, each clip's top speed, and stopping after moving ("look here"). They're ranked above general intensity, named first in the "why" line, always strong, and skim mode plays them.
+- **Camera settles on a view (any camera):** moving or panning for a while, then holding still.
+- **Camera shake vs. things moving:** the frames are lined up before comparing, so a shaky or panning camera no longer counts as "lots happening on screen"; shake is now measured from camera jitter.
+- **A fixed bar beside "top of the trip":** each pick also gets a strength on fixed scales (how loud, how colorful, how hard the shake, how much moves in the picture), using the activity's weights. Picks below it are labelled Maybe, "(below the fixed bar)", never hidden. Tune with `hlf set absolute.bar 0.25 --reason ...`.
+- **Long clips earn more picks:** at least 5, or one per 2 minutes (a 30-minute drive can have 15).
+- **Look-alikes folded:** scenery picks that look almost the same (same day) sit under the best one with "+N similar". Keeping that one offers to reject the look-alikes (as Duplicate). Action picks (sound, motion, sensors) are never folded.
+- The command line now reports strong picks, named moments and folded look-alikes after scoring.
+- "Continue a trip" tops up signals from the stills and small frames already on disk (no re-decode). Your decisions are kept; only picks you haven't reviewed are re-scored.
+- Database: three new columns on picks (fixed-bar strength, named moment, look-alike group), added automatically.
+
 ## v0.4.0 (2026-12-20)
 Faster review: judge most picks from stills and short previews, and only watch the promising ones.
 - **Filmstrip:** 10 stills across the whole video under the chart, outlined where picks are, with a bar showing each pick's range. Tap a still to watch from there (switches to Whole clip), so good moments the program missed are easy to spot.
